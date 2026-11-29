@@ -4,7 +4,6 @@
 'use client';
 
 import { useState, useTransition, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import FormField from '@/components/auth/FormField';
 import Alert from '@/components/auth/Alert';
@@ -35,7 +34,6 @@ function formatPrice(price: number): string {
 }
 
 export default function CheckoutClient({ customer, branches }: Props) {
-  const router = useRouter();
   const { items, totalPrice, hydrated } = useCart();
   const [isPending, startTransition] = useTransition();
 
@@ -161,6 +159,8 @@ export default function CheckoutClient({ customer, branches }: Props) {
     startTransition(async () => {
       try {
         const result = await submitOrderAction({
+          paymentGateway: 'zarinpal',
+          checkoutRequestKey: crypto.randomUUID(),
           fullName: fullName.trim(),
           phone,
           email: email.trim(),

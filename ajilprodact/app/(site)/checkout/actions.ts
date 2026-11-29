@@ -3,6 +3,7 @@
 
 'use server';
 
+import { createHash } from 'node:crypto';
 import { queryRows, execute, transaction } from '@/lib/db';
 import { getCurrentCustomerId } from '@/lib/auth/customer-session';
 import { calculateShippingOptions } from '@/lib/shipping/calculator';
@@ -14,7 +15,11 @@ import type {
   DeliveryMethod,
   ShippingProvider,
 } from '@/lib/types';
-import { getPaymentGateway } from '@/lib/payment';
+import {
+  getPaymentGateway,
+  isPaymentGatewayEnabled,
+  type PaymentGatewayName,
+} from '@/lib/payment';
 
 // ==========================================
 // تایپ‌های ورودی
@@ -26,6 +31,9 @@ export interface CheckoutItem {
 }
 
 export interface CheckoutFormData {
+  paymentGateway: PaymentGatewayName;
+  checkoutRequestKey: string;
+  couponCode?: string;
   fullName: string;
   phone: string;
   email: string;
@@ -49,6 +57,119 @@ export type SubmitOrderResult =
   }
   | { ok: false; error: string; code?: string };
 
+interface ExistingCheckoutRow {
+  order_number: string;
+  status: string;
+  payment_gateway: string | null;
+  payment_method: string | null;
+  payment_authority: string | null;
+  payment_url: string | null;
+  checkout_request_hash: string;
+}
+
+function getCheckoutRequestHash(
+  customerId: number,
+  input: CheckoutFormData
+): string {
+  const normalizedRequest = {
+    customerId,
+    paymentGateway: input.paymentGateway,
+    couponCode: input.couponCode?.trim().toUpperCase() || null,
+    fullName: input.fullName.trim(),
+    phone: input.phone,
+    email: input.email.trim(),
+    deliveryMethod: input.deliveryMethod,
+    shippingProvider:
+      input.deliveryMethod === 'SHIPPING' ? input.shippingProvider : 'NONE',
+    address: input.deliveryMethod === 'SHIPPING' ? input.address.trim() : null,
+    city: input.deliveryMethod === 'SHIPPING' ? input.city : null,
+    province: input.deliveryMethod === 'SHIPPING' ? input.province : null,
+    postalCode: input.deliveryMethod === 'SHIPPING' ? input.postalCode : null,
+    note: input.note.trim() || null,
+    branchId: input.deliveryMethod === 'PICKUP' ? input.branchId : null,
+    items: input.items
+      .map(({ variantId, quantity }) => ({ variantId, quantity }))
+      .sort((left, right) => left.variantId - right.variantId),
+  };
+  return createHash('sha256')
+    .update(JSON.stringify(normalizedRequest))
+    .digest('hex');
+}
+
+async function recoverCheckoutRequest(
+  customerId: number,
+  requestKey: string,
+  requestHash: string,
+  paymentGateway: PaymentGatewayName,
+  baseUrl: URL
+): Promise<SubmitOrderResult | null> {
+  const rows = await queryRows<ExistingCheckoutRow>(
+    `SELECT order_number, status, payment_gateway, payment_method,
+            payment_authority, payment_url, checkout_request_hash
+     FROM orders
+     WHERE checkout_request_key = ? AND customer_id = ?
+     LIMIT 1`,
+    [requestKey, customerId]
+  );
+  const existing = rows[0];
+  if (!existing) return null;
+  if (existing.checkout_request_hash !== requestHash) {
+    return {
+      ok: false,
+      error: 'شناسه درخواست برای اطلاعات سفارش دیگری استفاده شده است.',
+      code: 'IDEMPOTENCY_CONFLICT',
+    };
+  }
+
+  const storedGateway =
+    existing.payment_gateway ??
+    (existing.payment_method === 'zarinpal-mock'
+      ? 'zarinpal'
+      : existing.payment_method);
+  if (storedGateway !== paymentGateway) {
+    return {
+      ok: false,
+      error: 'درخواست سفارش با روش پرداخت دیگری ثبت شده است.',
+      code: 'IDEMPOTENCY_CONFLICT',
+    };
+  }
+
+  if (
+    existing.status === 'PAID' ||
+    existing.status === 'PROCESSING' ||
+    existing.status === 'SHIPPED' ||
+    existing.status === 'DELIVERED'
+  ) {
+    const successUrl = new URL('/checkout/success', baseUrl);
+    successUrl.searchParams.set('order', existing.order_number);
+    return {
+      ok: true,
+      orderNumber: existing.order_number,
+      paymentUrl: successUrl.toString(),
+      isMock: false,
+    };
+  }
+
+  if (
+    existing.status === 'PENDING' &&
+    existing.payment_authority &&
+    existing.payment_url
+  ) {
+    return {
+      ok: true,
+      orderNumber: existing.order_number,
+      paymentUrl: existing.payment_url,
+      isMock: existing.payment_method === 'zarinpal-mock',
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'درخواست ثبت سفارش شما هنوز در حال پردازش است. کمی بعد دوباره تلاش کنید.',
+    code: 'PAYMENT_IN_PROGRESS',
+  };
+}
+
 // ==========================================
 // اعتبارسنجی
 // ==========================================
@@ -62,9 +183,24 @@ function validateInput(input: CheckoutFormData): string | null {
     typeof input.phone !== 'string' ||
     typeof input.email !== 'string' ||
     typeof input.note !== 'string' ||
+    typeof input.address !== 'string' ||
+    typeof input.city !== 'string' ||
+    typeof input.province !== 'string' ||
+    typeof input.postalCode !== 'string' ||
     !Array.isArray(input.items)
   ) {
     return 'اطلاعات سفارش ناقص است';
+  }
+  if (input.paymentGateway !== 'zarinpal' && input.paymentGateway !== 'tikart') {
+    return 'روش پرداخت نامعتبر است';
+  }
+  if (
+    typeof input.checkoutRequestKey !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      input.checkoutRequestKey
+    )
+  ) {
+    return 'شناسه درخواست سفارش نامعتبر است';
   }
   if (input.items.length === 0 || input.items.length > 50) {
     return input.items.length === 0 ? 'سبد خرید خالی است' : 'تعداد اقلام سفارش نامعتبر است';
@@ -138,6 +274,89 @@ function validateInput(input: CheckoutFormData): string | null {
   return null;
 }
 
+interface DiscountRow {
+  id: number;
+  code: string;
+  type: 'PERCENT' | 'FIXED';
+  value: number;
+  minimum_subtotal: number;
+  maximum_discount: number | null;
+  usage_limit: number | null;
+  per_customer_limit: number;
+  starts_at: Date | null;
+  ends_at: Date | null;
+  is_active: number;
+}
+
+export async function validateDiscountAction(
+  code: string,
+  subtotal: number
+): Promise<
+  | { ok: true; code: string; discountAmount: number }
+  | { ok: false; error: string }
+> {
+  const customerId = await getCurrentCustomerId();
+  if (!customerId) {
+    return { ok: false, error: 'برای استفاده از کد تخفیف وارد حساب کاربری شوید' };
+  }
+
+  const normalizedCode = code.trim().toUpperCase();
+  if (!normalizedCode) return { ok: false, error: 'کد تخفیف را وارد کنید' };
+
+  try {
+    const [discount] = await queryRows<DiscountRow>(
+      `SELECT id, code, type, value, minimum_subtotal, maximum_discount,
+              usage_limit, per_customer_limit, starts_at, ends_at, is_active
+       FROM discount_codes WHERE code=? LIMIT 1`,
+      [normalizedCode]
+    );
+
+    if (!discount || discount.is_active !== 1) {
+      return { ok: false, error: 'کد تخفیف معتبر نیست یا غیرفعال شده است' };
+    }
+    if (subtotal < Number(discount.minimum_subtotal)) {
+      return {
+        ok: false,
+        error: `حداقل مبلغ استفاده از این کد ${Number(discount.minimum_subtotal).toLocaleString('fa-IR')} تومان است`,
+      };
+    }
+    if (discount.starts_at && new Date(discount.starts_at).getTime() > Date.now()) {
+      return { ok: false, error: 'زمان استفاده از این کد تخفیف هنوز فرا نرسیده است' };
+    }
+    if (discount.ends_at && new Date(discount.ends_at).getTime() < Date.now()) {
+      return { ok: false, error: 'مهلت استفاده از این کد تخفیف تمام شده است' };
+    }
+
+    const [{ usage_count: usageCount }] = await queryRows<{ usage_count: number }>(
+      `SELECT COUNT(*) AS usage_count FROM discount_usages WHERE discount_code_id=?`,
+      [discount.id]
+    );
+    if (discount.usage_limit && Number(usageCount) >= discount.usage_limit) {
+      return { ok: false, error: 'سقف استفاده از این کد تخفیف تکمیل شده است' };
+    }
+
+    const [{ customer_usage_count: customerUsageCount }] = await queryRows<{ customer_usage_count: number }>(
+      `SELECT COUNT(*) AS customer_usage_count FROM discount_usages
+       WHERE discount_code_id=? AND customer_id=?`,
+      [discount.id, customerId]
+    );
+    if (Number(customerUsageCount) >= discount.per_customer_limit) {
+      return { ok: false, error: 'شما قبلاً از این کد تخفیف استفاده کرده‌اید' };
+    }
+
+    const rawDiscount = discount.type === 'PERCENT'
+      ? Math.floor(subtotal * Number(discount.value) / 100)
+      : Number(discount.value);
+    const discountAmount = discount.maximum_discount
+      ? Math.min(rawDiscount, Number(discount.maximum_discount), subtotal)
+      : Math.min(rawDiscount, subtotal);
+
+    return { ok: true, code: discount.code, discountAmount };
+  } catch {
+    return { ok: false, error: 'سیستم تخفیف هنوز آماده نیست' };
+  }
+}
+
 // ==========================================
 // ثبت سفارش
 // ==========================================
@@ -159,17 +378,16 @@ export async function submitOrderAction(
     return { ok: false, error: validationError, code: 'INVALID_INPUT' };
   }
 
-  let gateway: ReturnType<typeof getPaymentGateway>;
-  try {
-    gateway = getPaymentGateway();
-  } catch {
-    console.error('تنظیم درگاه پرداخت نامعتبر است');
+  const requestHash = getCheckoutRequestHash(customerId, input);
+
+  if (!isPaymentGatewayEnabled(input.paymentGateway)) {
     return {
       ok: false,
-      error: 'درگاه پرداخت به‌درستی پیکربندی نشده است.',
-      code: 'PAYMENT_CONFIG',
+      error: 'روش پرداخت انتخاب‌شده در حال حاضر در دسترس نیست.',
+      code: 'PAYMENT_GATEWAY_DISABLED',
     };
   }
+  const gateway = getPaymentGateway(input.paymentGateway);
 
   const configuredBaseUrl =
     process.env.NEXT_PUBLIC_BASE_URL ??
@@ -213,6 +431,15 @@ export async function submitOrderAction(
       code: 'CUSTOMER_NOT_FOUND',
     };
   }
+
+  const existingCheckout = await recoverCheckoutRequest(
+    customerId,
+    input.checkoutRequestKey,
+    requestHash,
+    input.paymentGateway,
+    baseUrl
+  );
+  if (existingCheckout) return existingCheckout;
 
   if (input.deliveryMethod === 'PICKUP') {
     const activeBranches = await queryRows<{ id: number }>(
@@ -348,7 +575,21 @@ export async function submitOrderAction(
     shippingProvider = selectedShippingOption.provider;
   }
 
-  const totalAmount = subtotal + shippingCost;
+  let discountAmount = 0;
+  let discountCode: string | null = null;
+  if (input.couponCode?.trim()) {
+    const discountResult = await validateDiscountAction(
+      input.couponCode,
+      subtotal
+    );
+    if (!discountResult.ok) {
+      return { ok: false, error: discountResult.error, code: 'INVALID_COUPON' };
+    }
+    discountCode = discountResult.code;
+    discountAmount = discountResult.discountAmount;
+  }
+
+  const totalAmount = subtotal + shippingCost - discountAmount;
   if (!Number.isSafeInteger(totalAmount) || totalAmount < 1000) {
     return {
       ok: false,
@@ -364,10 +605,11 @@ export async function submitOrderAction(
         `INSERT INTO orders (
           order_number, customer_id, customer_name, customer_phone, customer_email,
           address, city, province, postal_code,
-          subtotal, shipping_cost, total_amount,
+          subtotal, discount_code, discount_amount, shipping_cost, total_amount,
           status, delivery_method, shipping_provider,
-          branch_id, note, payment_gateway
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)`,
+          branch_id, note, payment_gateway, checkout_request_key,
+          checkout_request_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?)`,
         [
           orderNumber,
           customerId,
@@ -379,6 +621,8 @@ export async function submitOrderAction(
           input.deliveryMethod === 'SHIPPING' ? input.province : null,
           input.deliveryMethod === 'SHIPPING' ? input.postalCode : null,
           subtotal,
+          discountCode,
+          discountAmount,
           shippingCost,
           totalAmount,
           input.deliveryMethod,
@@ -386,6 +630,8 @@ export async function submitOrderAction(
           input.deliveryMethod === 'PICKUP' ? input.branchId : null,
           input.note.trim() || null,
           gateway.name,
+          input.checkoutRequestKey,
+          requestHash,
         ]
       );
 
@@ -408,8 +654,38 @@ export async function submitOrderAction(
           ]
         );
       }
+
+      if (discountCode && discountAmount > 0) {
+        const [discountRows] = await conn.query(
+          `SELECT id FROM discount_codes WHERE code=? LIMIT 1`,
+          [discountCode]
+        );
+        const discountRow = (discountRows as Array<{ id: number }>)[0];
+        if (discountRow) {
+          await conn.query(
+            `INSERT INTO discount_usages
+             (discount_code_id, customer_id, order_id, discount_amount)
+             VALUES (?, ?, ?, ?)`,
+            [discountRow.id, customerId, orderId, discountAmount]
+          );
+        }
+      }
     });
   } catch (error) {
+    const errorCode =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? error.code
+        : undefined;
+    if (errorCode === 'ER_DUP_ENTRY') {
+      const duplicateCheckout = await recoverCheckoutRequest(
+        customerId,
+        input.checkoutRequestKey,
+        requestHash,
+        input.paymentGateway,
+        baseUrl
+      );
+      if (duplicateCheckout) return duplicateCheckout;
+    }
     console.error('خطا در ثبت سفارش:', {
       errorName: error instanceof Error ? error.name : 'unknown',
     });
@@ -436,7 +712,8 @@ export async function submitOrderAction(
   const paymentUrl = paymentResult.redirectUrl;
   if (!paymentResult.success || !paymentAuthority || !paymentUrl) {
     await execute(
-      `UPDATE orders SET status = 'CANCELLED'
+      `UPDATE orders
+       SET status = 'CANCELLED', checkout_request_key = NULL
        WHERE order_number = ? AND status = 'PENDING'`,
       [orderNumber]
     );
@@ -454,11 +731,13 @@ export async function submitOrderAction(
       const [result] = await conn.execute<ResultSetHeader>(
         `UPDATE orders
          SET payment_method = ?,
-             payment_authority = ?
+             payment_authority = ?,
+             payment_url = ?
          WHERE order_number = ? AND status = 'PENDING'`,
         [
           paymentResult.isMock ? `${gateway.name}-mock` : gateway.name,
           paymentAuthority,
+          paymentUrl,
           orderNumber,
         ]
       );
@@ -469,6 +748,20 @@ export async function submitOrderAction(
       orderNumber,
       errorName: error instanceof Error ? error.name : 'unknown',
     });
+    try {
+      await execute(
+        `UPDATE orders
+         SET status = 'CANCELLED', checkout_request_key = NULL
+         WHERE order_number = ? AND status = 'PENDING'`,
+        [orderNumber]
+      );
+    } catch (cancelError) {
+      console.error('لغو سفارش پس از خطای ذخیره پرداخت ناموفق بود:', {
+        orderNumber,
+        errorName:
+          cancelError instanceof Error ? cancelError.name : 'unknown',
+      });
+    }
     return {
       ok: false,
       error: 'در ثبت اطلاعات پرداخت خطایی رخ داد. برای پیگیری با پشتیبانی تماس بگیرید.',

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Container from '@/components/Container';
 import { ArrowLeftIcon, MapPinIcon, PhoneIcon, TruckIcon } from '@/components/icons';
+import SupportForm from './SupportForm';
 
 export const metadata: Metadata = {
     title: 'تماس با ما',
@@ -38,6 +39,7 @@ export default function ContactPage() {
                             خرید حضوری، با ما در ارتباط باشید. تیم پشتیبانی ما در ساعات کاری
                             آماده پاسخگویی است.
                         </p>
+                        <SupportForm />
 
                         <div className="mt-8 space-y-5 text-coffee-700">
                             <div className="flex items-start gap-3">

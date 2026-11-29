@@ -1,6 +1,8 @@
 // app/page.tsx
 // صفحه اصلی با Hero طلایی
 
+import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { getFeaturedProducts } from '@/lib/queries/products';
 import { getCategoryTree } from '@/lib/queries/categories';
@@ -13,6 +15,28 @@ import {
   TruckIcon,
 } from '@/components/icons';
 
+const homeTitle = 'خرید آنلاین آجیل، پسته و خشکبار تازه';
+const homeDescription =
+  'خرید آنلاین پسته، بادام، فندق، آجیل و خشکبار با امکان انتخاب وزن و بسته‌بندی. محصولات منتخب و مشخصات هر محصول را ببینید و سفارش خود را ثبت کنید.';
+
+export const metadata: Metadata = {
+  title: homeTitle,
+  description: homeDescription,
+  alternates: { canonical: '/' },
+  openGraph: {
+    type: 'website',
+    locale: 'fa_IR',
+    title: homeTitle,
+    description: homeDescription,
+    url: '/',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: homeTitle,
+    description: homeDescription,
+  },
+};
+
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
@@ -21,8 +45,35 @@ export default async function HomePage() {
     getCategoryTree(),
   ]);
 
+  const siteUrl = process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, '');
+  const structuredData = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: 'آجیل و خشکبار',
+      ...(siteUrl ? { '@id': `${siteUrl}/#organization`, url: siteUrl } : {}),
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'آجیل و خشکبار',
+      inLanguage: 'fa-IR',
+      ...(siteUrl ? { url: siteUrl } : {}),
+      ...(siteUrl
+        ? { publisher: { '@id': `${siteUrl}/#organization` } }
+        : {}),
+    },
+  ];
+
   return (
     <main className="min-h-screen">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(structuredData).replace(/</g, '\\u003c'),
+        }}
+      />
+
       {/* Hero */}
       <section className="relative overflow-hidden bg-gradient-to-b from-gold-50 via-cream-50 to-cream-50">
         <div className="absolute inset-0 bg-dotted-gold opacity-70" aria-hidden="true" />
@@ -36,56 +87,90 @@ export default async function HomePage() {
           aria-hidden="true"
         />
 
-        <Container className="relative py-16 sm:py-24">
-          <div className="max-w-4xl mx-auto text-center">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white border border-gold-300 text-gold-700 text-xs font-medium mb-6 shadow-sm animate-fade-in">
-              <LeafIcon className="w-3.5 h-3.5" />
-              تأمین مستقیم از باغات — تضمین تازگی و کیفیت
+        <Container className="relative py-10 sm:py-16 lg:py-20" measure="wide">
+          <div className="grid items-center gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14">
+            <div className="text-center lg:text-right">
+              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-gold-300 bg-white/90 px-4 py-2 text-xs font-semibold text-gold-800 shadow-sm">
+                <LeafIcon className="h-4 w-4" />
+                انتخابی خوش‌طعم برای هر روز
+              </div>
+
+              <h1 className="mb-5 text-3xl font-black leading-[1.45] text-coffee-900 sm:text-4xl lg:text-5xl">
+                خرید آنلاین
+                <span className="text-gradient-gold"> آجیل و خشکبار </span>
+                برای خانه و هدیه
+              </h1>
+
+              <p className="mx-auto mb-7 max-w-2xl text-sm leading-8 text-coffee-600 sm:text-base lg:mx-0">
+                پسته، بادام، فندق و دیگر خوراکی‌های محبوب را ببینید، وزن و
+                بسته‌بندی هر محصول را بررسی کنید و متناسب با سلیقه‌تان انتخاب
+                کنید. مشخصات و قیمت محصولات پیش از ثبت سفارش در دسترس شماست.
+              </p>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+                <Link
+                  href="/products"
+                  className="group inline-flex items-center gap-2 rounded-xl btn-gold shimmer-line px-7 py-3.5"
+                >
+                  دیدن محصولات و قیمت‌ها
+                  <ArrowLeftIcon className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
+                </Link>
+
+                <Link
+                  href="/categories"
+                  className="inline-flex items-center gap-2 rounded-xl border border-coffee-200 bg-white px-6 py-3.5 font-medium text-coffee-800 transition-colors hover:border-gold-500 hover:text-gold-700"
+                >
+                  دسته‌بندی آجیل و خشکبار
+                </Link>
+              </div>
+
+              <div className="mt-9 grid grid-cols-3 gap-3 sm:max-w-xl">
+                <HeroStat
+                  icon={<ShieldIcon className="h-5 w-5" />}
+                  label="مشخصات شفاف محصول"
+                />
+                <HeroStat
+                  icon={<TruckIcon className="h-5 w-5" />}
+                  label="ارسال به سراسر کشور"
+                />
+                <HeroStat
+                  icon={<LeafIcon className="h-5 w-5" />}
+                  label="انتخاب وزن و بسته‌بندی"
+                />
+              </div>
             </div>
 
-            <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-coffee-900 mb-5 leading-[1.1] animate-fade-up">
-              آجیل و خشکبار
-              <span className="text-gradient-gold"> تازه و اصل </span>
-              <br />
-              برای خرید روزمره و هدیه‌های خاص
-            </h1>
-
-            <p className="text-coffee-600 text-base sm:text-lg leading-8 mb-8 max-w-2xl mx-auto animate-fade-up">
-              از پسته و بادام تا خرما و خشکبار، محصولات ما با شناسنامه بچ،
-              قیمت مناسب و ارسال سریع به دست شما می‌رسد؛ هم برای خرید آنلاین
-              و هم خرید حضوری از شعبه‌های منتخب.
-            </p>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 animate-fade-up">
-              <Link
-                href="/products"
-                className="group inline-flex items-center gap-2 btn-gold shimmer-line px-7 py-3.5 rounded-xl"
-              >
-                سفارش امروز
-                <ArrowLeftIcon className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-              </Link>
-
-              <Link
-                href="/categories"
-                className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-white border border-coffee-200 text-coffee-800 font-medium hover:border-gold-500 hover:text-gold-700 transition-colors"
-              >
-                مشاهده دسته‌بندی‌ها
-              </Link>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 mt-14 max-w-lg mx-auto animate-fade-in">
-              <HeroStat
-                icon={<ShieldIcon className="w-5 h-5" />}
-                label="کیفیت تضمین‌شده"
+            <div className="relative mx-auto w-full max-w-xl lg:max-w-none">
+              <div
+                className="absolute -inset-4 rounded-[2.5rem] bg-gradient-to-br from-gold-300/50 via-transparent to-coffee-200/50 blur-2xl"
+                aria-hidden="true"
               />
-              <HeroStat
-                icon={<TruckIcon className="w-5 h-5" />}
-                label="ارسال سریع"
-              />
-              <HeroStat
-                icon={<LeafIcon className="w-5 h-5" />}
-                label="تازه و طبیعی"
-              />
+              <div className="relative overflow-hidden rounded-[2rem] border border-white/80 bg-coffee-900 shadow-[0_30px_80px_rgba(52,38,26,0.2)]">
+                <Image
+                  src="/images/products/پسته اکبری.jpg"
+                  alt="پسته اکبری برای خرید آنلاین آجیل و خشکبار"
+                  width={900}
+                  height={900}
+                  priority
+                  sizes="(max-width: 1024px) 90vw, 45vw"
+                  className="aspect-[1.08/1] w-full object-cover"
+                />
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-coffee-900/95 via-coffee-900/60 to-transparent p-6 pt-20 text-white sm:p-8 sm:pt-24">
+                  <span className="mb-2 inline-flex rounded-full border border-gold-200/40 bg-gold-400/15 px-3 py-1 text-xs font-semibold text-gold-100">
+                    از انتخاب‌های محبوب
+                  </span>
+                  <p className="text-xl font-black sm:text-2xl">
+                    پسته و آجیل برای دورهمی‌های شما
+                  </p>
+                  <Link
+                    href="/categories/ajil"
+                    className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-gold-200 transition-colors hover:text-white"
+                  >
+                    دیدن محصولات آجیل
+                    <ArrowLeftIcon className="h-4 w-4" />
+                  </Link>
+                </div>
+              </div>
             </div>
           </div>
         </Container>
@@ -95,8 +180,8 @@ export default async function HomePage() {
       <section className="py-14">
         <Container>
           <SectionHeader
-            title="خرید بر اساس دسته"
-            desc="محصولات را بر اساس نیاز و سلیقه خود انتخاب کنید"
+            title="دسته‌بندی آجیل و خشکبار"
+            desc="از میان دسته‌های متنوع، محصول دلخواهتان را آسان‌تر پیدا کنید"
             href="/categories"
           />
 
@@ -121,6 +206,55 @@ export default async function HomePage() {
                 <ArrowLeftIcon className="absolute top-5 left-5 w-4 h-4 text-coffee-300 group-hover:text-gold-600 group-hover:-translate-x-1 transition-all" />
               </Link>
             ))}
+          </div>
+        </Container>
+      </section>
+
+      <section className="py-14 sm:py-16">
+        <Container measure="wide">
+          <div className="grid gap-8 rounded-3xl border border-coffee-100 bg-white p-6 shadow-[0_18px_50px_rgba(52,38,26,0.06)] sm:p-10 lg:grid-cols-[1fr_0.8fr] lg:gap-12">
+            <div>
+              <span className="text-xs font-bold text-gold-700">
+                راهنمای انتخاب
+              </span>
+              <h2 className="mt-2 text-2xl font-black leading-relaxed text-coffee-900 sm:text-3xl">
+                خرید آجیل و خشکبار متناسب با سلیقه شما
+              </h2>
+              <p className="mt-4 text-sm leading-8 text-coffee-600">
+                برای خرید آجیل آنلاین، ابتدا دسته محصول موردنظرتان را انتخاب
+                کنید؛ سپس در صفحه هر محصول، وزن، نوع بسته‌بندی و قیمت را با هم
+                مقایسه کنید. در این فروشگاه می‌توانید پسته، بادام درختی، بادام
+                هندی، فندق و تخمه را در دسته‌بندی‌های مربوط به خود پیدا کنید.
+              </p>
+              <Link
+                href="/products"
+                className="mt-5 inline-flex items-center gap-2 font-bold text-gold-800 transition-colors hover:text-coffee-900"
+              >
+                مقایسه محصولات آجیل و خشکبار
+                <ArrowLeftIcon className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="space-y-3">
+              <details className="group rounded-2xl border border-coffee-100 bg-cream-50 p-4 open:border-gold-300">
+                <summary className="cursor-pointer list-none font-bold text-coffee-900 marker:hidden">
+                  چطور وزن و قیمت محصول را مقایسه کنم؟
+                </summary>
+                <p className="mt-3 text-sm leading-7 text-coffee-600">
+                  وارد صفحه محصول شوید تا وزن‌های موجود، بسته‌بندی و قیمت هر
+                  گزینه را پیش از افزودن به سبد خرید بررسی کنید.
+                </p>
+              </details>
+              <details className="group rounded-2xl border border-coffee-100 bg-cream-50 p-4 open:border-gold-300">
+                <summary className="cursor-pointer list-none font-bold text-coffee-900 marker:hidden">
+                  از کجا محصول موردنظرم را پیدا کنم؟
+                </summary>
+                <p className="mt-3 text-sm leading-7 text-coffee-600">
+                  از بخش دسته‌بندی‌ها، گروه‌هایی مانند آجیل، خشکبار و پک هدیه
+                  را انتخاب کنید یا همه محصولات را یکجا ببینید.
+                </p>
+              </details>
+            </div>
           </div>
         </Container>
       </section>

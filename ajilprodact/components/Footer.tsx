@@ -96,6 +96,22 @@ export default function Footer() {
                   تماس با ما
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/terms"
+                  className="text-coffee-400 transition-colors hover:text-gold-400"
+                >
+                  قوانین و شرایط
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/privacy"
+                  className="text-coffee-400 transition-colors hover:text-gold-400"
+                >
+                  حریم خصوصی
+                </Link>
+              </li>
             </ul>
           </div>
 

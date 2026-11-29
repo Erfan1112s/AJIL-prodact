@@ -3,7 +3,7 @@
 
 'use client';
 
-import { useState, useTransition, useMemo } from 'react';
+import { useState, useTransition, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import FormField from '@/components/auth/FormField';
 import Alert from '@/components/auth/Alert';
@@ -11,12 +11,15 @@ import SubmitButton from '@/components/auth/SubmitButton';
 import { useCart } from '@/lib/cart/CartContext';
 import { PROVINCES, getCitiesOfProvince } from '@/lib/shipping/provinces';
 import { calculateShippingOptions } from '@/lib/shipping/calculator';
-import { submitOrderAction } from '@/app/(site)/checkout/actions';
+import {
+  submitOrderAction,
+  validateDiscountAction,
+} from '@/app/(site)/checkout/actions';
 import type { DeliveryMethod, ShippingProvider } from '@/lib/types';
+import type { PaymentGatewayName } from '@/lib/payment';
 
 interface Props {
-  paymentGateway: string;
-  paymentEnabled: boolean;
+  enabledPaymentGateways: PaymentGatewayName[];
   customer: {
     phone: string;
     fullName: string;
@@ -36,13 +39,15 @@ function formatPrice(price: number): string {
 }
 
 export default function CheckoutClient({
-  paymentGateway,
-  paymentEnabled,
+  enabledPaymentGateways,
   customer,
   branches,
 }: Props) {
   const { items, totalPrice, hydrated } = useCart();
   const [isPending, startTransition] = useTransition();
+  const checkoutRequestKey = useRef<{ fingerprint: string; key: string } | null>(
+    null
+  );
 
   const [fullName, setFullName] = useState(customer.fullName);
   const [phone, setPhone] = useState(customer.phone);
@@ -55,6 +60,14 @@ export default function CheckoutClient({
   const [postalCode, setPostalCode] = useState('');
   const [branchId, setBranchId] = useState<number | null>(branches[0]?.id ?? null);
   const [note, setNote] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState('');
+  const [discountAmount, setDiscountAmount] = useState(0);
+  const [couponMessage, setCouponMessage] = useState('');
+  const [couponPending, setCouponPending] = useState(false);
+  const [paymentGateway, setPaymentGateway] = useState<PaymentGatewayName>(
+    enabledPaymentGateways[0] ?? 'zarinpal'
+  );
 
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -84,7 +97,7 @@ export default function CheckoutClient({
     return option?.cost ?? 0;
   }, [deliveryMethod, shippingResult, shippingProvider]);
 
-  const finalTotal = totalPrice + shippingCost;
+  const finalTotal = totalPrice + shippingCost - discountAmount;
   const cities = province ? getCitiesOfProvince(province) : [];
 
   if (hydrated && items.length === 0) {
@@ -119,6 +132,28 @@ export default function CheckoutClient({
         </Link>
       </div>
     );
+  }
+
+  async function applyCoupon() {
+    setCouponPending(true);
+    setCouponMessage('');
+    try {
+      const result = await validateDiscountAction(couponCode, totalPrice);
+      if (!result.ok) {
+        setAppliedCoupon('');
+        setDiscountAmount(0);
+        setCouponMessage(result.error);
+      } else {
+        setAppliedCoupon(result.code);
+        setCouponCode(result.code);
+        setDiscountAmount(result.discountAmount);
+        setCouponMessage(
+          `${result.discountAmount.toLocaleString('fa-IR')} تومان تخفیف اعمال شد`
+        );
+      }
+    } finally {
+      setCouponPending(false);
+    }
   }
 
   function validate(): boolean {
@@ -157,28 +192,43 @@ export default function CheckoutClient({
       return;
     }
 
+    const checkoutRequest = {
+      paymentGateway,
+      couponCode: appliedCoupon || undefined,
+      fullName: fullName.trim(),
+      phone,
+      email: email.trim(),
+      deliveryMethod,
+      shippingProvider:
+        deliveryMethod === 'SHIPPING' ? shippingProvider : 'NONE',
+      address: address.trim(),
+      city,
+      province,
+      postalCode,
+      note: note.trim(),
+      branchId: deliveryMethod === 'PICKUP' ? branchId : null,
+      items: items.map((item) => ({
+        variantId: item.variantId,
+        quantity: item.quantity,
+      })),
+    };
+    const fingerprint = JSON.stringify(checkoutRequest);
+    if (checkoutRequestKey.current?.fingerprint !== fingerprint) {
+      checkoutRequestKey.current = { fingerprint, key: crypto.randomUUID() };
+    }
+    const requestKey = checkoutRequestKey.current.key;
+
     startTransition(async () => {
       try {
         const result = await submitOrderAction({
-          fullName: fullName.trim(),
-          phone,
-          email: email.trim(),
-          deliveryMethod,
-          shippingProvider:
-            deliveryMethod === 'SHIPPING' ? shippingProvider : 'NONE',
-          address: address.trim(),
-          city,
-          province,
-          postalCode,
-          note: note.trim(),
-          branchId: deliveryMethod === 'PICKUP' ? branchId : null,
-          items: items.map((item) => ({
-            variantId: item.variantId,
-            quantity: item.quantity,
-          })),
+          ...checkoutRequest,
+          checkoutRequestKey: requestKey,
         });
 
         if (!result.ok) {
+          if (result.code !== 'PAYMENT_IN_PROGRESS') {
+            checkoutRequestKey.current = null;
+          }
           setError(result.error);
           return;
         }
@@ -545,6 +595,35 @@ export default function CheckoutClient({
             ))}
           </div>
 
+          <div className="border-b border-coffee-100 py-4">
+            <div className="mb-2 text-xs font-bold text-coffee-800">کد تخفیف</div>
+            <div className="flex gap-2">
+              <input
+                value={couponCode}
+                onChange={(e) => {
+                  setCouponCode(e.target.value.toUpperCase());
+                  setCouponMessage('');
+                }}
+                placeholder="مثلاً SPRING20"
+                dir="ltr"
+                className="min-w-0 flex-1 rounded-xl border border-coffee-200 px-3 py-2.5 text-sm"
+              />
+              <button
+                type="button"
+                onClick={applyCoupon}
+                disabled={couponPending || !couponCode.trim()}
+                className="rounded-xl border border-gold-300 bg-gold-50 px-3 py-2 text-xs font-bold text-gold-800 disabled:opacity-50"
+              >
+                {couponPending ? '...' : 'اعمال'}
+              </button>
+            </div>
+            {couponMessage && (
+              <div className={`mt-2 text-[11px] ${discountAmount > 0 ? 'text-green-700' : 'text-red-600'}`}>
+                {couponMessage}
+              </div>
+            )}
+          </div>
+
           <div className="space-y-2 py-4 border-b border-coffee-100">
             <div className="flex items-center justify-between text-sm">
               <span className="text-coffee-600">جمع کالاها</span>
@@ -566,6 +645,14 @@ export default function CheckoutClient({
                     : `${formatPrice(shippingCost)} تومان`}
               </span>
             </div>
+            {discountAmount > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-green-700">تخفیف {appliedCoupon}</span>
+                <span className="font-medium text-green-700 fa-num">
+                  −{formatPrice(discountAmount)} تومان
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="py-4 flex items-center justify-between">
@@ -580,22 +667,69 @@ export default function CheckoutClient({
             </div>
           </div>
 
+          {enabledPaymentGateways.length > 0 && (
+            <div className="space-y-2 mb-4">
+              <div className="text-sm font-bold text-coffee-900">
+                روش پرداخت
+              </div>
+              {enabledPaymentGateways.map((gateway) => (
+                <RadioCard
+                  key={gateway}
+                  active={paymentGateway === gateway}
+                  onClick={() => {
+                    if (paymentGateway !== gateway) {
+                      checkoutRequestKey.current = null;
+                      setPaymentGateway(gateway);
+                    }
+                  }}
+                  disabled={isPending}
+                  title={
+                    gateway === 'zarinpal'
+                      ? 'پرداخت آنلاین با زرین‌پال'
+                      : 'پرداخت کارت‌به‌کارت هوشمند با تیکارت'
+                  }
+                  desc={
+                    gateway === 'zarinpal'
+                      ? 'پرداخت از طریق درگاه آنلاین بانکی.'
+                      : 'پرداخت کارت‌به‌کارت با تأیید خودکار تراکنش.'
+                  }
+                  icon={
+                    <svg
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <path d="M3 10h18" />
+                    </svg>
+                  }
+                />
+              ))}
+            </div>
+          )}
+
           <div className="rounded-xl border border-coffee-100 bg-cream-50 p-3 mb-4 text-right">
             <div className="text-sm font-bold text-coffee-900">
               {paymentGateway === 'zarinpal'
                 ? 'پرداخت آنلاین با زرین‌پال'
                 : paymentGateway === 'tikart'
-                  ? 'پرداخت کارت‌به‌کارت با تیکارت'
+                  ? 'پرداخت کارت‌به‌کارت هوشمند با تیکارت'
                   : 'درگاه پرداخت در دسترس نیست'}
             </div>
             <p className="text-xs text-coffee-500 leading-5 mt-1">
-              {paymentEnabled
+              {enabledPaymentGateways.length > 0
                 ? 'پس از ثبت سفارش، به صفحه پرداخت منتقل می‌شوید. سفارش پس از تایید پرداخت، نهایی خواهد شد.'
-                : 'این روش پرداخت تا زمان تکمیل پیکربندی و تایید فنی در دسترس نیست.'}
+                : 'درگاه پرداختی در حال حاضر قابل استفاده نیست. لطفاً بعداً تلاش کنید.'}
             </p>
           </div>
 
-          <SubmitButton loading={isPending} disabled={!paymentEnabled}>
+          <SubmitButton
+            loading={isPending}
+            disabled={enabledPaymentGateways.length === 0 || isPending}
+          >
             پرداخت و ثبت سفارش
           </SubmitButton>
 

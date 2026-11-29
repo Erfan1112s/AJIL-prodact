@@ -6,19 +6,14 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import sharp from 'sharp';
 import { getCurrentCustomerId } from '@/lib/auth/customer-session';
+import {
+  isAllowedImageType,
+  optimizeImage,
+} from '@/lib/uploads/image';
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 50 * 1024 * 1024;
-
-const ALLOWED_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-];
 
 const ALLOWED_VIDEO_TYPES = [
   'video/mp4',
@@ -29,6 +24,7 @@ const ALLOWED_VIDEO_TYPES = [
 const UPLOAD_DIR = 'uploads/reviews';
 const IMAGE_MAX_DIM = 1600;
 const IMAGE_QUALITY = 82;
+const MAX_OUTPUT_SIZE = 800 * 1024;
 
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX = 10;
@@ -82,7 +78,7 @@ export async function POST(request: NextRequest) {
     // ۴. اعتبارسنجی
     const isImage = mediaType === 'IMAGE';
     const maxSize = isImage ? MAX_IMAGE_SIZE : MAX_VIDEO_SIZE;
-    const allowedTypes = isImage ? ALLOWED_IMAGE_TYPES : ALLOWED_VIDEO_TYPES;
+    const allowedTypes = isImage ? null : ALLOWED_VIDEO_TYPES;
 
     if (file.size > maxSize) {
       return NextResponse.json(
@@ -96,7 +92,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!allowedTypes.includes(file.type)) {
+    if (
+      (isImage && !isAllowedImageType(file.type)) ||
+      (!isImage && !(allowedTypes as readonly string[]).includes(file.type))
+    ) {
       return NextResponse.json(
         {
           ok: false,
@@ -129,14 +128,12 @@ export async function POST(request: NextRequest) {
       let processedBuffer: Buffer;
 
       try {
-        processedBuffer = await sharp(buffer)
-          .rotate()
-          .resize(IMAGE_MAX_DIM, IMAGE_MAX_DIM, {
-            fit: 'inside',
-            withoutEnlargement: true,
-          })
-          .webp({ quality: IMAGE_QUALITY })
-          .toBuffer();
+        const optimized = await optimizeImage(buffer, {
+          maxDimension: IMAGE_MAX_DIM,
+          maxBytes: MAX_OUTPUT_SIZE,
+          initialQuality: IMAGE_QUALITY,
+        });
+        processedBuffer = optimized.buffer;
       } catch (sharpErr) {
         console.error('Sharp error:', sharpErr);
         return NextResponse.json(
@@ -153,6 +150,8 @@ export async function POST(request: NextRequest) {
         ok: true,
         url: `/${UPLOAD_DIR}/${filename}`,
         thumbnail_url: null,
+        size: processedBuffer.length,
+        originalSize: file.size,
       });
     } else {
       const ext =

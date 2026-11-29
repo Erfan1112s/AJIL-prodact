@@ -6,8 +6,11 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import sharp from 'sharp';
 import { getCurrentCustomerId } from '@/lib/auth/customer-session';
+import {
+  isAllowedImageType,
+  optimizeImage,
+} from '@/lib/uploads/image';
 
 // ==========================================
 // تنظیمات
@@ -15,14 +18,6 @@ import { getCurrentCustomerId } from '@/lib/auth/customer-session';
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
 const MAX_VIDEO_SIZE = 50 * 1024 * 1024; // 50MB
-
-const ALLOWED_IMAGE_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-];
 
 const ALLOWED_VIDEO_TYPES = [
   'video/mp4',
@@ -36,6 +31,7 @@ const UPLOAD_DIR = 'uploads/reviews';
 // ابعاد خروجی تصویر
 const IMAGE_MAX_DIM = 1600;
 const IMAGE_QUALITY = 82;
+const MAX_OUTPUT_SIZE = 800 * 1024;
 
 // محدودیت نرخ
 const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 دقیقه
@@ -107,9 +103,7 @@ export async function POST(request: NextRequest) {
     // ۴. اعتبارسنجی بر اساس نوع رسانه
     const isImage = mediaType === 'IMAGE';
     const maxSize = isImage ? MAX_IMAGE_SIZE : MAX_VIDEO_SIZE;
-    const allowedTypes = isImage
-      ? ALLOWED_IMAGE_TYPES
-      : ALLOWED_VIDEO_TYPES;
+    const allowedTypes = isImage ? null : ALLOWED_VIDEO_TYPES;
 
     if (file.size > maxSize) {
       return NextResponse.json(
@@ -123,7 +117,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!allowedTypes.includes(file.type)) {
+    if (
+      (isImage && !isAllowedImageType(file.type)) ||
+      (!isImage && !(allowedTypes as readonly string[]).includes(file.type))
+    ) {
       return NextResponse.json(
         {
           ok: false,
@@ -163,17 +160,12 @@ export async function POST(request: NextRequest) {
       let processedBuffer: Buffer;
 
       try {
-        processedBuffer = await sharp(buffer)
-          // چرخش خودکار بر اساس EXIF (عکس‌های گوشی)
-          .rotate()
-          // تغییر اندازه داخل 1600×1600 بدون بزرگ‌نمایی
-          .resize(IMAGE_MAX_DIM, IMAGE_MAX_DIM, {
-            fit: 'inside',
-            withoutEnlargement: true,
-          })
-          // تبدیل به WebP
-          .webp({ quality: IMAGE_QUALITY })
-          .toBuffer();
+        const optimized = await optimizeImage(buffer, {
+          maxDimension: IMAGE_MAX_DIM,
+          maxBytes: MAX_OUTPUT_SIZE,
+          initialQuality: IMAGE_QUALITY,
+        });
+        processedBuffer = optimized.buffer;
       } catch {
         return NextResponse.json(
           { ok: false, error: 'فایل تصویری معتبر نیست' },
@@ -189,6 +181,8 @@ export async function POST(request: NextRequest) {
         ok: true,
         url: `/${UPLOAD_DIR}/${filename}`,
         thumbnail_url: null,
+        size: processedBuffer.length,
+        originalSize: file.size,
       });
     } else {
       // ==========================================

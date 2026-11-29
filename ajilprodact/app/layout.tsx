@@ -19,12 +19,12 @@ export const metadata: Metadata = {
     process.env.NEXT_PUBLIC_BASE_URL ?? 'http://localhost:3000'
   ),
   title: {
-    default: 'کاتالوگ آجیل و خشکبار',
-    template: '%s | کاتالوگ آجیل و خشکبار',
+    default: 'خرید آنلاین آجیل و خشکبار تازه',
+    template: '%s | آجیل و خشکبار',
   },
   description:
-    'کاتالوگ آنلاین آجیل و خشکبار با امکان خرید آنلاین و حضوری از شعب',
-  applicationName: 'کاتالوگ آجیل',
+    'خرید آنلاین آجیل و خشکبار با امکان انتخاب وزن و بسته‌بندی متناسب با نیاز شما.',
+  applicationName: 'آجیل و خشکبار',
   keywords: ['آجیل', 'خشکبار', 'پسته', 'بادام', 'خرید آجیل آنلاین'],
   openGraph: {
     type: 'website',

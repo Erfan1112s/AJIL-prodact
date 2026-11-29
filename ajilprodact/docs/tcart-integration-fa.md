@@ -2,16 +2,30 @@
 
 ## وضعیت فعلی
 
-اتصال واقعی تیکارت عمداً فعال نشده است. هنگام بررسی در ۲۰۲۶-۱۱-۲۰، صفحه اصلی، مستندات، قیمت‌ها و sitemap رسمی `tcartt.com` از محیط بررسی با HTTP 502 در دسترس نبودند. بنابراین این موارد هنوز تأیید نشده‌اند:
+اتصال واقعی تیکارت در کد فعال نیست. مستندات رسمی API در ۲۰۲۶-۱۱-۲۸ قابل مشاهده بود؛ قرارداد منتشرشده شامل ایجاد فاکتور و callback امضاشده است. بااین‌حال، فرمت بایتی دقیق canonical JSON برای محاسبه HMAC را تعیین نمی‌کند و sandbox رسمی در مستندات عمومی مشخص نشده است. تا دریافت این جزئیات و تست sandbox، Provider باید غیرفعال بماند؛ هیچ callback یا پرداختی نباید بر اساس پیاده‌سازی حدسی تأیید شود.
 
-- روش احراز هویت، مسیر و پارامترهای ایجاد فاکتور، واحد مبلغ و حداقل/حداکثر پرداخت
-- قالب شناسه فاکتور و نشانی پرداخت
-- callback یا webhook، امضا و روش اعتبارسنجی سمت سرور
-- مسیر استعلام وضعیت و وضعیت‌های پرداخت
-- تکرار callback، idempotency، sandbox، محدودیت نرخ و طرح/اشتراک لازم
-- نیاز به Android یا دریافت پیامک و محدودیت‌های استفاده تجاری
+### موارد تأییدشده در مستندات رسمی
 
-هیچ endpoint، header، فیلد، امضا یا رفتار API برای تیکارت حدس زده نشده است. provider موجود فقط خطای امن می‌دهد؛ انتخاب آن باعث ثبت پرداخت موفق یا redirect ساختگی نمی‌شود.
+- Base URL: `https://tcartt.com`
+- احراز Partner API با API Key از بخش API پنل فروشنده؛ header مستندشده: `X-API-Key`
+- ایجاد فاکتور: `POST /api/v1/invoices`
+- ورودی مستندشده: `amount_toman`، `title`، `external_order_id`، `buyer_ref`، `return_url`، `callback_url` و `expires_minutes`
+- حداقل مبلغ: ۱۰۰۰ تومان؛ حداکثر مبلغ در صفحه مستندات تعیین نشده است.
+- پاسخ موفق ۲۰۱ شامل `invoice_id`، `tracking_code`، `payment_url`، `status`، `base_price_toman`، `unique_amount_toman` و `expires_at` است. مبلغ یکتا ممکن است از مبلغ پایه بیشتر باشد.
+- استعلام فاکتور: `GET /api/v1/invoices/{invoice_id}`؛ مستندات می‌گوید پس از پرداخت `status=paid` و `paid_at` پر می‌شود.
+- Callback موفق با `event=payment.confirmed` و فیلدهایی مانند `invoice_id`، `tracking_code`، `external_order_id`، `amount_toman` و `status=paid` فرستاده می‌شود.
+- امضا: HMAC-SHA256 روی JSON مرتب‌شده با `sort_keys` و header برابر `X-Resid-Signature: sha256={hex}`؛ Secret از پنل فروشنده دریافت می‌شود.
+- در صورت فعال بودن محدودیت اشتراک، ساخت فاکتور به پلن Business یا Max، اشتراک فعال و کارت ثبت‌شده نیاز دارد. نرخ اعلام‌شده ۱۲۰ درخواست در دقیقه برای هر کلید است.
+
+### موارد نیازمند تأیید فروشنده
+
+- ترتیب و encoding دقیق بایت‌های JSON امضاشده (از جمله فاصله‌ها، Unicode و قواعد serialization)
+- نمونه callback خام و بردار تست امضا که با Secret آزمایشی ساخته شده باشد
+- پاسخ کامل GET استعلام و روش Authentication دقیق آن
+- خطاها، وضعیت‌های منفی/انقضا، retry و تضمین یکتایی `external_order_id`
+- وجود sandbox/test credentials؛ هیچ تراکنش واقعی برای تست اجرا نشده است.
+
+تا رفع موارد بالا، `TiKartGateway` عمداً درخواست و تأیید را رد می‌کند و `PAYMENT_TIKART_ENABLED=true` Provider را فعال نمی‌کند. این رفتار مانع استفاده از درخواست HTTP دستکاری‌شده برای عبور از گزینه خاموش Checkout می‌شود.
 
 ## اقدام لازم از تیکارت
 
@@ -26,29 +40,30 @@
 7. sandbox/test credentials، محدودیت نرخ و الزام اشتراک/هزینه
 8. نیاز احتمالی به Android/SMS receiver و محدودیت‌های استفاده تجاری
 
-منابع رسمی بررسی‌شده: [وب‌سایت](https://tcartt.com/)، [مستندات](https://tcartt.com/docs)، [قیمت‌ها](https://tcartt.com/pricing). پاسخ HTTP 502 مانع تأیید محتوای آن‌ها شد؛ این گزارش به معنی تأیید یا رد هیچ قابلیت تیکارت نیست.
+منابع رسمی: [مستندات API](https://tcartt.com/docs)، [مستندات API پلتفرم](https://tcartt.com/docs/platform)، [سوالات متداول](https://tcartt.com/faq). مستندات عمومی sandbox را تأیید نمی‌کند.
 
 ## راه‌اندازی فعلی زرین‌پال
 
 1. از `.env.example` یک فایل محیطی امن بسازید؛ آن را به Git اضافه نکنید.
 2. روی HTTPS، `NEXT_PUBLIC_BASE_URL` را برابر origin عمومی سایت بگذارید؛ مسیر callback برنامه به شکل `https://<domain>/api/payment/verify?order=<orderNumber>` ساخته می‌شود.
-3. `PAYMENT_GATEWAY=zarinpal`، `ZARINPAL_MERCHANT_ID` و `ZARINPAL_SANDBOX` را در محیط سرور تنظیم کنید. در production، نبود merchant ID پرداخت را مسدود می‌کند؛ mock فقط در development است.
-4. migration شماره ۰۰۷ را یک‌بار پس از backup روی همان پایگاه داده اجرا کنید:
+3. `PAYMENT_ZARINPAL_ENABLED=true`، `ZARINPAL_MERCHANT_ID` و `ZARINPAL_SANDBOX` را در محیط سرور تنظیم کنید. در production، نبود merchant ID پرداخت را مسدود می‌کند؛ mock فقط در development است. `PAYMENT_GATEWAY` فقط برای سازگاری با نصب‌های قدیمی خوانده می‌شود و در تنظیم جدید استفاده نمی‌شود.
+4. migrationهای شماره ۰۰۷ و ۰۰۸ را به‌ترتیب، هرکدام یک‌بار و پس از backup روی همان پایگاه داده اجرا کنید:
 
    ```sh
    mariadb -u "$DB_USER" -p "$DB_NAME" < db/migrations/007-payment-gateway.sql
+   mariadb -u "$DB_USER" -p "$DB_NAME" < db/migrations/008-checkout-idempotency.sql
    ```
 
 5. برنامه را روی Node.js نسخه `20.9.0` یا بالاتر اجرا کنید (نیازمندی نسخه نصب‌شده Next.js 16.4.6). خروجی standalone به سرور Node.js نیاز دارد؛ هاست ایستای PHP به‌تنهایی کافی نیست. فایل‌های `.next/static` و `public` نیز باید کنار خروجی standalone کپی شوند.
 6. ابتدا با sandbox زرین‌پال در staging، درخواست، بازگشت callback، تطبیق authority، مبلغ، ثبت تکراری و سناریوی خطا را بررسی کنید. اجرای mock جایگزین آزمون پرداخت واقعی نیست.
 
-مبلغ سفارش در دیتابیس به تومان نگهداری می‌شود و adapter زرین‌پال برای API مبلغ را به ریال تبدیل می‌کند. callback صرفاً پس از تایید server-to-server و تطبیق authority ذخیره‌شده می‌تواند سفارش را نهایی کند.
+مبلغ سفارش در دیتابیس به تومان نگهداری می‌شود و adapter زرین‌پال برای API مبلغ را به ریال تبدیل می‌کند. callback زرین‌پال فقط پس از تأیید server-to-server و تطبیق authority ذخیره‌شده می‌تواند سفارش را نهایی کند. Migration ۰۰۸ کلید یکتای درخواست Checkout و URL پرداخت ذخیره‌شده را برای retry ایمن اضافه می‌کند.
 
 ## Migration و بازگشت
 
 Migration ۰۰۷ فقط ستون‌ها و index پرداخت را اضافه می‌کند؛ جدول یا سفارش موجودی را حذف/بازنویسی نمی‌کند. آن را روی داده production بدون backup اجرا نکنید و بیش از یک بار اجرا نکنید.
 
-برای بازگشت، ابتدا `PAYMENT_GATEWAY=zarinpal` را تنظیم و برنامه را restart کنید. حذف ستون‌ها الزامی نیست و حفظ آن‌ها اطلاعات audit را نگه می‌دارد. فقط اگر واقعاً لازم است migration را rollback کنید، ابتدا از پایگاه داده backup بگیرید؛ حذف index/ستون‌های جدید، اطلاعات ثبت‌شده در آن‌ها را از بین می‌برد:
+برای غیرفعال‌کردن TiKart و بازگشت به زرین‌پال، `PAYMENT_TIKART_ENABLED=false` و `PAYMENT_ZARINPAL_ENABLED=true` را تنظیم و برنامه را restart کنید. حذف ستون‌ها الزامی نیست و حفظ آن‌ها اطلاعات audit را نگه می‌دارد. فقط اگر واقعاً لازم است migration را rollback کنید، ابتدا از پایگاه داده backup بگیرید؛ حذف index/ستون‌های جدید، اطلاعات ثبت‌شده در آن‌ها را از بین می‌برد:
 
 ```sql
 ALTER TABLE orders
@@ -60,8 +75,18 @@ ALTER TABLE orders
   DROP COLUMN payment_gateway;
 ```
 
-این rollback روی سفارش‌های قبلی اثری ندارد، اما داده‌های provider و audit ذخیره‌شده در ستون‌های جدید را حذف می‌کند. برای تغییر مسیر به زرین‌پال، متغیر محیطی را عوض و برنامه را restart کنید؛ سفارش‌های در انتظار باید با provider ذخیره‌شده خودشان تایید شوند، نه با provider انتخاب‌شده برای سفارش‌های جدید.
+این rollback روی سفارش‌های قبلی اثری ندارد، اما داده‌های provider و audit ذخیره‌شده در ستون‌های جدید را حذف می‌کند. Migration ۰۰۸ به‌صورت جداگانه و تنها پس از backup قابل rollback است:
+
+```sql
+ALTER TABLE orders
+  DROP INDEX uk_orders_checkout_request_key,
+  DROP COLUMN payment_url,
+  DROP COLUMN checkout_request_hash,
+  DROP COLUMN checkout_request_key;
+```
+
+برای تغییر مسیر به زرین‌پال، متغیر محیطی را عوض و برنامه را restart کنید؛ سفارش‌های در انتظار باید با provider ذخیره‌شده خودشان تأیید شوند، نه با provider انتخاب‌شده برای سفارش‌های جدید.
 
 ## فعال‌سازی آینده تیکارت
 
-تا دریافت مشخصات رسمی، `PAYMENT_GATEWAY=tikart` را در staging یا production تنظیم نکنید؛ provider فعلی عمداً پرداخت را رد می‌کند. پس از دریافت مستندات و sandbox رسمی، پیاده‌سازی باید همراه با تست امضا و استعلام server-to-server، تطبیق مبلغ/ارز/سفارش، idempotency و آزمون callbackهای تکراری بازبینی شود. سپس می‌توان آن را ابتدا در staging فعال کرد. هیچ نام متغیر یا credential اختصاصی تیکارت در این راهنما جعل نشده است.
+`PAYMENT_TIKART_ENABLED` را فعال نکنید و API Key/Secret واقعی را تا تکمیل پیاده‌سازی در ENV قرار ندهید. پس از دریافت قواعد دقیق امضا و sandbox، پیاده‌سازی باید با آزمون امضا، استعلام server-to-server، تطبیق invoice/order/مبلغ یکتای تومان، idempotency و callbackهای تکراری بررسی شود؛ سپس فقط در staging فعال شود. مستندات فعلی امکان اجرای امن پرداخت واقعی را ثابت نمی‌کند.

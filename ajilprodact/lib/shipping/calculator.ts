@@ -41,9 +41,6 @@ export interface ShippingCalculationResult {
 // تنظیمات
 // ==========================================
 
-// حد مبلغ برای ارسال رایگان
-const FREE_SHIPPING_THRESHOLD = 2_000_000; // 2 میلیون تومان
-
 // وزن پایه برای محاسبه (گرم)
 const BASE_WEIGHT = 1000;
 
@@ -92,7 +89,7 @@ const MAJOR_CITIES = [
 // محاسبه هزینه اسنپ
 // ==========================================
 function calculateSnappCost(input: ShippingInput): ShippingOption {
-  const { province, city, totalWeightGram, subtotal } = input;
+  const { province, city, totalWeightGram } = input;
 
   // اسنپ معمولاً فقط در شهرهای بزرگ فعال است
   const isMajorCity = MAJOR_CITIES.some((c) => city.includes(c));
@@ -105,18 +102,6 @@ function calculateSnappCost(input: ShippingInput): ShippingOption {
       cost: 0,
       estimatedDays: '—',
       isFree: false,
-    };
-  }
-
-  // چک ارسال رایگان
-  if (subtotal >= FREE_SHIPPING_THRESHOLD) {
-    return {
-      provider: 'SNAPP',
-      label: 'اسنپ اکسپرس',
-      description: 'ارسال رایگان به مناسبت خرید بالای 2 میلیون تومان',
-      cost: 0,
-      estimatedDays: '1 تا 2 روز کاری',
-      isFree: true,
     };
   }
 
@@ -146,19 +131,7 @@ function calculateSnappCost(input: ShippingInput): ShippingOption {
 // محاسبه هزینه پست
 // ==========================================
 function calculatePostCost(input: ShippingInput): ShippingOption {
-  const { province, totalWeightGram, subtotal } = input;
-
-  // چک ارسال رایگان
-  if (subtotal >= FREE_SHIPPING_THRESHOLD) {
-    return {
-      provider: 'POST',
-      label: 'پست پیشتاز',
-      description: 'ارسال رایگان به مناسبت خرید بالای 2 میلیون تومان',
-      cost: 0,
-      estimatedDays: '3 تا 5 روز کاری',
-      isFree: true,
-    };
-  }
+  const { province, totalWeightGram } = input;
 
   // محاسبه بر اساس وزن و مقصد
   // پست: پایه 35 هزار + هر کیلو اضافه 12 هزار

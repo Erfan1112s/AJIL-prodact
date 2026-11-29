@@ -123,6 +123,14 @@ export async function GET(request: NextRequest) {
       reason: 'unknown_gateway',
     });
   }
+  if (
+    (method === 'zarinpal-mock' ? 'zarinpal' : method) !== gatewayName
+  ) {
+    return paymentRedirect(baseUrl, '/checkout/error', {
+      order: order.order_number,
+      reason: 'invalid_authority',
+    });
+  }
 
   if (gatewayName === 'zarinpal') {
     const blocked = isPaymentBlocked();

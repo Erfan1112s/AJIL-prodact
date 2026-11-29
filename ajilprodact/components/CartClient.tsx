@@ -58,20 +58,14 @@ export default function CartClient() {
         );
     }
 
-    // محاسبه هزینه ارسال
-    // فعلا ثابت: بالای 500 هزار تومان رایگان، وگرنه 50 هزار
-    const freeShippingThreshold = 500_000;
-    const shippingCost = totalPrice >= freeShippingThreshold ? 0 : 50_000;
+    // هزینه ارسال در این مرحله ثابت است و در هیچ‌کجا شرط مبلغی برای ارسال رایگان ندارد
+    const shippingCost = 50_000;
     const finalTotal = totalPrice + shippingCost;
-    const remainingForFreeShipping = Math.max(
-        0,
-        freeShippingThreshold - totalPrice
-    );
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* لیست آیتم‌ها */}
-            <div className="lg:col-span-2 space-y-3">
+            <div className="space-y-3 lg:col-span-2">
                 {items.map((item) => (
                     <CartItemRow
                         key={item.variantId}
@@ -86,10 +80,15 @@ export default function CartClient() {
 
             {/* خلاصه سفارش - در دسکتاپ چسبیده */}
             <div className="lg:col-span-1">
-                <div className="rounded-2xl border border-coffee-200 bg-white p-5 lg:sticky lg:top-24">
-                    <h3 className="text-base font-bold text-coffee-900 mb-4">
-                        خلاصه سفارش
-                    </h3>
+                <div className="rounded-2xl border border-coffee-200 bg-white p-5 shadow-[0_16px_40px_rgba(52,38,26,0.07)] lg:sticky lg:top-24">
+                    <div className="mb-5 flex items-center justify-between">
+                        <h3 className="text-base font-bold text-coffee-900">
+                            خلاصه سفارش
+                        </h3>
+                        <span className="rounded-full bg-gold-50 px-2.5 py-1 text-[10px] font-bold text-gold-700">
+                            {totalCount.toLocaleString('fa-IR')} قلم
+                        </span>
+                    </div>
 
                     <div className="space-y-3 pb-4 border-b border-coffee-100">
                         <div className="flex items-center justify-between text-sm">
@@ -108,25 +107,10 @@ export default function CartClient() {
 
                         <div className="flex items-center justify-between text-sm">
                             <span className="text-coffee-600">هزینه ارسال</span>
-                            <span
-                                className={`font-medium fa-num ${shippingCost === 0
-                                        ? 'text-brand-600'
-                                        : 'text-coffee-900'
-                                    }`}
-                            >
-                                {shippingCost === 0
-                                    ? 'رایگان'
-                                    : `${formatPrice(shippingCost)} تومان`}
+                            <span className="font-medium fa-num text-coffee-900">
+                                {`${formatPrice(shippingCost)} تومان`}
                             </span>
                         </div>
-
-                        {/* نشان ارسال رایگان */}
-                        {remainingForFreeShipping > 0 && (
-                            <div className="rounded-lg bg-gold-50 border border-gold-200 p-2.5 text-[11px] text-gold-700 leading-5">
-                                {formatPrice(remainingForFreeShipping)} تومان دیگر تا
-                                ارسال رایگان
-                            </div>
-                        )}
                     </div>
 
                     {/* جمع کل */}
@@ -158,6 +142,17 @@ export default function CartClient() {
                         >
                             ادامه خرید
                         </Link>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-2 border-t border-coffee-100 pt-4">
+                        <div className="rounded-xl bg-cream-100 px-3 py-2.5 text-center">
+                            <div className="text-[11px] font-bold text-coffee-800">پرداخت امن</div>
+                            <div className="mt-0.5 text-[9px] text-coffee-500">بانک‌شده و قابل پیگیری</div>
+                        </div>
+                        <div className="rounded-xl bg-cream-100 px-3 py-2.5 text-center">
+                            <div className="text-[11px] font-bold text-coffee-800">خرید مطمئن</div>
+                            <div className="mt-0.5 text-[9px] text-coffee-500">تضمین تازگی محصول</div>
+                        </div>
                     </div>
                 </div>
             </div>

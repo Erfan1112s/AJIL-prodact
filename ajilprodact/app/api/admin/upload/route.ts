@@ -6,8 +6,11 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import sharp from 'sharp';
 import { getCurrentUserId } from '@/lib/auth/session';
+import {
+  isAllowedImageType,
+  optimizeImage,
+} from '@/lib/uploads/image';
 
 // ==========================================
 // تنظیمات
@@ -17,14 +20,6 @@ import { getCurrentUserId } from '@/lib/auth/session';
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 // فرمت‌های مجاز
-const ALLOWED_TYPES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-];
-
 // پوشه ذخیره‌سازی (نسبی به public)
 const UPLOAD_DIR = 'images/products';
 
@@ -32,7 +27,7 @@ const UPLOAD_DIR = 'images/products';
 const OUTPUT_SIZE = 1200;
 
 // کیفیت WebP
-const WEBP_QUALITY = 82;
+const MAX_OUTPUT_SIZE = 900 * 1024;
 
 // ==========================================
 // POST: دریافت فایل
@@ -73,7 +68,7 @@ export async function POST(request: NextRequest) {
     }
 
     // بررسی نوع
-    if (!ALLOWED_TYPES.includes(file.type)) {
+    if (!isAllowedImageType(file.type)) {
       return NextResponse.json(
         {
           ok: false,
@@ -92,17 +87,11 @@ export async function POST(request: NextRequest) {
     // ==========================================
     let processedBuffer: Buffer;
     try {
-      processedBuffer = await sharp(buffer)
-        // چرخش خودکار بر اساس EXIF
-        .rotate()
-        // تغییر اندازه: داخل 1200x1200 بدون بالابردن
-        .resize(OUTPUT_SIZE, OUTPUT_SIZE, {
-          fit: 'inside',
-          withoutEnlargement: true,
-        })
-        // تبدیل به WebP
-        .webp({ quality: WEBP_QUALITY })
-        .toBuffer();
+      const optimized = await optimizeImage(buffer, {
+        maxDimension: OUTPUT_SIZE,
+        maxBytes: MAX_OUTPUT_SIZE,
+      });
+      processedBuffer = optimized.buffer;
     } catch {
       return NextResponse.json(
         { ok: false, error: 'فایل تصویری معتبر نیست' },

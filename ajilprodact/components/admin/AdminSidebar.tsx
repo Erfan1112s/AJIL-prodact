@@ -64,6 +64,11 @@ const NAV_ITEMS: NavItem[] = [
     icon: <MessageSquareIcon className="w-5 h-5" />,
   },
   {
+    href: '/admin/support',
+    label: 'پشتیبانی',
+    icon: <MessageSquareIcon className="w-5 h-5" />,
+  },
+  {
     href: '/admin/discounts',
     label: 'تخفیف‌ها',
     icon: <TagIcon className="w-5 h-5" />,
@@ -72,6 +77,11 @@ const NAV_ITEMS: NavItem[] = [
     href: '/admin/settings',
     label: 'تنظیمات',
     icon: <SettingsIcon className="w-5 h-5" />,
+  },
+  {
+    href: '/admin/admins',
+    label: 'مدیریت ادمین‌ها',
+    icon: <UsersIcon className="w-5 h-5" />,
   },
 ];
 
