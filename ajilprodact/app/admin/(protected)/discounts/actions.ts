@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { execute, queryRows } from '@/lib/db';
+import { execute } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/auth/session';
 
 export type DiscountActionResult =

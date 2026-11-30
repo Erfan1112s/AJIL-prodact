@@ -9,8 +9,11 @@ import {
   TruckIcon,
   LeafIcon,
 } from '@/components/icons';
+import { getBusinessInfo } from '@/lib/cms/content';
 
-export default function Footer() {
+export default async function Footer() {
+  const business = await getBusinessInfo();
+  const brandName = business.business_name || 'AJILAK';
   return (
     <footer className="mt-20 bg-coffee-900 text-coffee-300" aria-label="پاورقی سایت">
       <div className="border-b border-coffee-800/90">
@@ -28,13 +31,13 @@ export default function Footer() {
             />
             <Feature
               icon={<LeafIcon className="h-6 w-6" />}
-              title="تضمین تازگی"
-              desc="شناسنامه بچ"
+              title="اطلاعات محصول"
+              desc="وزن و قیمت شفاف"
             />
             <Feature
               icon={<PhoneIcon className="h-6 w-6" />}
               title="پشتیبانی"
-              desc="۹ صبح تا ۹ شب"
+              desc={business.support_hours || 'از طریق فرم پشتیبانی'}
             />
           </div>
         </div>
@@ -48,14 +51,12 @@ export default function Footer() {
                 آ
               </div>
               <span className="text-lg font-black text-cream-50">
-                آجیل و خشکبار
+                {brandName}
               </span>
             </div>
 
             <p className="max-w-lg text-sm leading-7 text-coffee-400">
-              فروشگاه آنلاین آجیل و خشکبار با تأمین مستقیم از باغات و شعبه‌های
-              منتخب. محصولات ما با رعایت استانداردهای تازه‌سازی و شناسنامه
-              کامل، تجربه‌ای مطمئن برای مشتریان فراهم می‌کنند.
+              {business.business_description || 'فروشگاه آنلاین آجیل و خشکبار؛ مشخصات، وزن و قیمت محصولات را پیش از ثبت سفارش بررسی کنید.'}
             </p>
           </div>
 
@@ -112,6 +113,22 @@ export default function Footer() {
                   حریم خصوصی
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/shipping"
+                  className="text-coffee-400 transition-colors hover:text-gold-400"
+                >
+                  شرایط ارسال
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/returns"
+                  className="text-coffee-400 transition-colors hover:text-gold-400"
+                >
+                  بازگشت و مرجوعی
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -120,21 +137,21 @@ export default function Footer() {
               تماس
             </h3>
             <ul className="space-y-3 text-sm">
-              <li className="flex items-start gap-2">
+              {business.business_phone && <li className="flex items-start gap-2">
                 <PhoneIcon className="mt-0.5 h-4 w-4 shrink-0 text-gold-400" />
                 <a
-                  href="tel:02188776655"
+                  href={`tel:${business.business_phone}`}
                   className="fa-num text-coffee-400 transition-colors hover:text-gold-400"
                 >
-                  ۰۲۱-۸۸۷۷۶۶۵۵
+                  {business.business_phone}
                 </a>
-              </li>
-              <li className="flex items-start gap-2">
+              </li>}
+              {business.business_address && <li className="flex items-start gap-2">
                 <MapPinIcon className="mt-0.5 h-4 w-4 shrink-0 text-gold-400" />
                 <span className="leading-6 text-coffee-400">
-                  تهران، خیابان ولیعصر، پلاک ۱۲۰۰
+                  {business.business_address}
                 </span>
-              </li>
+              </li>}
             </ul>
           </div>
         </div>

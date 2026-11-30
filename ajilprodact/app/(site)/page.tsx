@@ -14,32 +14,79 @@ import {
   ShieldIcon,
   TruckIcon,
 } from '@/components/icons';
+import CmsHomePage from '@/components/CmsHomePage';
+import { getBusinessInfo, getCmsPublicState } from '@/lib/cms/content';
 
 const homeTitle = 'خرید آنلاین آجیل، پسته و خشکبار تازه';
 const homeDescription =
   'خرید آنلاین پسته، بادام، فندق، آجیل و خشکبار با امکان انتخاب وزن و بسته‌بندی. محصولات منتخب و مشخصات هر محصول را ببینید و سفارش خود را ثبت کنید.';
 
-export const metadata: Metadata = {
-  title: homeTitle,
-  description: homeDescription,
-  alternates: { canonical: '/' },
-  openGraph: {
-    type: 'website',
-    locale: 'fa_IR',
-    title: homeTitle,
-    description: homeDescription,
-    url: '/',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: homeTitle,
-    description: homeDescription,
-  },
-};
-
 export const dynamic = 'force-dynamic';
 
+export async function generateMetadata(): Promise<Metadata> {
+  const cms = await getCmsPublicState('home');
+  if (cms.state === 'published') {
+    const title = cms.page.seo_title || cms.page.title;
+    const description = cms.page.seo_description || cms.page.introduction || homeDescription;
+    return {
+      title,
+      description,
+      alternates: { canonical: cms.page.canonical_url || '/' },
+      robots: { index: cms.page.robots_index === 1, follow: true },
+      openGraph: {
+        type: 'website',
+        locale: 'fa_IR',
+        title,
+        description,
+        url: cms.page.canonical_url || '/',
+        ...(cms.page.og_image_url ? { images: [cms.page.og_image_url] } : {}),
+      },
+      twitter: { card: 'summary_large_image', title, description },
+    };
+  }
+  return {
+    title: homeTitle,
+    description: homeDescription,
+    alternates: { canonical: '/' },
+    robots: { index: cms.state === 'missing', follow: true },
+    openGraph: {
+      type: 'website',
+      locale: 'fa_IR',
+      title: homeTitle,
+      description: homeDescription,
+      url: '/',
+    },
+    twitter: { card: 'summary_large_image', title: homeTitle, description: homeDescription },
+  };
+}
+
 export default async function HomePage() {
+  const cms = await getCmsPublicState('home');
+  if (cms.state === 'published') {
+    const business = await getBusinessInfo();
+    const siteUrl = process.env.NEXT_PUBLIC_BASE_URL?.replace(/\/$/, '');
+    const organization = {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: business.business_name || 'AJILAK',
+      ...(siteUrl ? { '@id': `${siteUrl}/#organization`, url: siteUrl } : {}),
+      ...(business.business_phone ? { telephone: business.business_phone } : {}),
+      ...(business.business_address ? { address: business.business_address } : {}),
+    };
+    return (
+      <>
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(organization).replace(/</g, '\\u003c') }}
+        />
+        <CmsHomePage page={cms.page} sections={cms.sections} />
+      </>
+    );
+  }
+  if (cms.state === 'unpublished') {
+    return <main className="p-12 text-center text-coffee-700">صفحه اصلی موقتاً در دسترس نیست.</main>;
+  }
+
   const [featured, categories] = await Promise.all([
     getFeaturedProducts(4),
     getCategoryTree(),

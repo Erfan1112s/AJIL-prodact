@@ -83,6 +83,11 @@ const NAV_ITEMS: NavItem[] = [
     label: 'مدیریت ادمین‌ها',
     icon: <UsersIcon className="w-5 h-5" />,
   },
+  {
+    href: '/admin/content',
+    label: 'مدیریت محتوای سایت',
+    icon: <SettingsIcon className="w-5 h-5" />,
+  },
 ];
 
 export default function AdminSidebar() {

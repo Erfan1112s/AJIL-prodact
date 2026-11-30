@@ -3,11 +3,16 @@
 // چک auth + سایدبار + هدر
 
 import type { ReactNode } from 'react';
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { queryRows } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/auth/session';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import AdminHeader from '@/components/admin/AdminHeader';
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 interface AdminUserRow {
   id: number;

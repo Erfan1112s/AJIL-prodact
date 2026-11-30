@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { execute, queryRows, transaction } from '@/lib/db';
+import { execute, transaction } from '@/lib/db';
 import { getCurrentUserId } from '@/lib/auth/session';
 
 export type SupportAdminResult =
