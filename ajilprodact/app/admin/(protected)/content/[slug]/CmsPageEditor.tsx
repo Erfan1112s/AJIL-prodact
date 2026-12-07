@@ -49,8 +49,10 @@ export default function CmsPageEditor({
     setDirty(true);
   }
 
-  function addSection() {
-    const sectionKey = `section_${Date.now().toString(36)}`;
+  function addSection(keyPrefix = 'section') {
+    const sectionKey = keyPrefix === 'promo'
+      ? `promo_${Date.now().toString(36)}`
+      : `section_${Date.now().toString(36)}`;
     setSections((current) => [
       ...current,
       {
@@ -188,7 +190,10 @@ export default function CmsPageEditor({
             <h2 className="text-sm font-bold text-coffee-900">بخش‌های صفحه</h2>
             <p className="mt-1 text-[11px] text-coffee-500">متن به‌صورت امن و بدون اجرای HTML نمایش داده می‌شود.</p>
           </div>
-          <button type="button" onClick={addSection} className="rounded-xl bg-gold-50 px-3 py-2 text-xs font-bold text-gold-800">+ افزودن بخش</button>
+          <div className="flex flex-wrap gap-2">
+            {page.slug === 'home' && <button type="button" onClick={() => addSection('promo')} className="rounded-xl border border-gold-300 px-3 py-2 text-xs font-bold text-gold-800">+ بنر تبلیغاتی</button>}
+            <button type="button" onClick={() => addSection()} className="rounded-xl bg-gold-50 px-3 py-2 text-xs font-bold text-gold-800">+ افزودن بخش</button>
+          </div>
         </div>
         {sections.length === 0 && <p className="rounded-xl bg-cream-50 p-4 text-xs text-coffee-500">هنوز بخشی ثبت نشده است.</p>}
         {sections.map((section, index) => (

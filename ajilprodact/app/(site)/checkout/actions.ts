@@ -299,6 +299,13 @@ export async function validateDiscountAction(
   if (!customerId) {
     return { ok: false, error: 'برای استفاده از کد تخفیف وارد حساب کاربری شوید' };
   }
+  if (
+    typeof code !== 'string' ||
+    !Number.isSafeInteger(subtotal) ||
+    subtotal < 0
+  ) {
+    return { ok: false, error: 'اطلاعات کد تخفیف نامعتبر است' };
+  }
 
   const normalizedCode = code.trim().toUpperCase();
   if (!normalizedCode) return { ok: false, error: 'کد تخفیف را وارد کنید' };
@@ -353,6 +360,7 @@ export async function validateDiscountAction(
 
     return { ok: true, code: discount.code, discountAmount };
   } catch {
+    console.error('Discount validation failed.');
     return { ok: false, error: 'سیستم تخفیف هنوز آماده نیست' };
   }
 }

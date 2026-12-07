@@ -3,22 +3,29 @@
 
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { UserIcon } from '@/components/icons';
 import { customerLogoutAction } from '@/app/auth/actions';
 
+const subscribeMounted = () => () => {};
+const getClientMounted = () => true;
+const getServerMounted = () => false;
+
 export default function CustomerMenuButton() {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [phone, setPhone] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    subscribeMounted,
+    getClientMounted,
+    getServerMounted
+  );
   const [open, setOpen] = useState(false);
 
   // چک لاگین بودن با فراخوانی API سمت سرور
   useEffect(() => {
-    setMounted(true);
     fetch('/api/auth/me')
       .then((r) => r.json())
       .then((data) => {

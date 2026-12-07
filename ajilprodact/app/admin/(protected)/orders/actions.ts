@@ -4,7 +4,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
 import { sendOrderConfirmationSms } from '@/lib/auth/sms';
 import type { OrderStatus } from '@/lib/types';
 import { requirePermission } from '@/lib/auth/rbac';
@@ -21,7 +21,7 @@ export async function confirmManualPayment(
   orderId: number,
   note?: string
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await requirePermission(adminId, 'orders.update');
@@ -182,7 +182,7 @@ export async function changeOrderStatusAction(
   orderNumber: string,
   newStatus: OrderStatus
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
   await requirePermission(adminId, 'orders.update');
   if (newStatus === 'PAID') {
@@ -257,7 +257,7 @@ export async function saveTrackingCodeAction(
   orderNumber: string,
   trackingCode: string
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
   await requirePermission(adminId, 'orders.update');
 
@@ -286,7 +286,7 @@ export async function saveAdminNoteAction(
   orderNumber: string,
   note: string
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
   await requirePermission(adminId, 'orders.update');
 
@@ -313,7 +313,7 @@ export async function saveAdminNoteAction(
 export async function deleteOrderAction(
   orderNumber: string
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
   await requirePermission(adminId, 'orders.delete');
 

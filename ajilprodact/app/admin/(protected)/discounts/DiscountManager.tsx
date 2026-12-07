@@ -55,15 +55,19 @@ export default function DiscountManager({ discounts }: { discounts: DiscountRow[
   }
 
   function toggle(row: DiscountRow) {
+    setError('');
     startTransition(async () => {
-      await toggleDiscountAction(row.id, row.is_active !== 1);
+      const result = await toggleDiscountAction(row.id, row.is_active !== 1);
+      if (!result.ok) setError(result.error);
     });
   }
 
   function remove(row: DiscountRow) {
     if (!confirm(`کد ${row.code} حذف شود؟`)) return;
+    setError('');
     startTransition(async () => {
-      await deleteDiscountAction(row.id);
+      const result = await deleteDiscountAction(row.id);
+      if (!result.ok) setError(result.error);
     });
   }
 
@@ -108,6 +112,7 @@ export default function DiscountManager({ discounts }: { discounts: DiscountRow[
           </div>
         </form>
       )}
+      {error && !open && <div role="alert" className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</div>}
 
       <div className="overflow-hidden rounded-2xl border border-coffee-200 bg-white">
         {discounts.length === 0 ? (

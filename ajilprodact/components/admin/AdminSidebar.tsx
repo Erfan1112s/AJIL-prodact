@@ -74,6 +74,11 @@ const NAV_ITEMS: NavItem[] = [
     icon: <TagIcon className="w-5 h-5" />,
   },
   {
+    href: '/admin/content',
+    label: 'مدیریت محتوای سایت',
+    icon: <FolderIcon className="w-5 h-5" />,
+  },
+  {
     href: '/admin/settings',
     label: 'تنظیمات',
     icon: <SettingsIcon className="w-5 h-5" />,
@@ -83,11 +88,6 @@ const NAV_ITEMS: NavItem[] = [
     label: 'مدیریت ادمین‌ها',
     icon: <UsersIcon className="w-5 h-5" />,
   },
-  {
-    href: '/admin/content',
-    label: 'مدیریت محتوای سایت',
-    icon: <SettingsIcon className="w-5 h-5" />,
-  },
 ];
 
 export default function AdminSidebar() {
@@ -95,7 +95,8 @@ export default function AdminSidebar() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    setMobileOpen(false);
+    const frame = window.requestAnimationFrame(() => setMobileOpen(false));
+    return () => window.cancelAnimationFrame(frame);
   }, [pathname]);
 
   useEffect(() => {

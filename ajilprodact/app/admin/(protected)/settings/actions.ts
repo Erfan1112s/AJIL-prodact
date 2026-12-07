@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { transaction } from '@/lib/db';
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
 
 export type SettingsResult =
   | { ok: true }
@@ -22,7 +22,7 @@ const ALLOWED_KEYS = [
 export async function saveStoreSettingsAction(
   formData: FormData
 ): Promise<SettingsResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const entries: Array<[string, string]> = [];

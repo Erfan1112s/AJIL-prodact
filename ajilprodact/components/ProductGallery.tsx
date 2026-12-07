@@ -13,6 +13,8 @@ interface Props {
 }
 
 export default function ProductGallery({ images, productName }: Props) {
+  const [activeId, setActiveId] = useState<number | null>(null);
+
   if (images.length === 0) {
     return (
       <div className="aspect-square bg-cream-100 rounded-2xl flex flex-col items-center justify-center gap-3 text-coffee-300">
@@ -32,9 +34,7 @@ export default function ProductGallery({ images, productName }: Props) {
       </div>
     );
   }
-
   const primary = images.find((img) => img.is_primary === 1) ?? images[0];
-  const [activeId, setActiveId] = useState(primary.id);
   const active = images.find((img) => img.id === activeId) ?? primary;
 
   return (
@@ -52,7 +52,7 @@ export default function ProductGallery({ images, productName }: Props) {
         {images.length > 1 && (
           <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-full bg-coffee-900/80 text-gold-200 text-xs fa-num backdrop-blur-sm">
             {images
-              .findIndex((img) => img.id === activeId)
+              .findIndex((img) => img.id === active.id)
               .valueOf()
               .toLocaleString('fa-IR')}
             {' از '}

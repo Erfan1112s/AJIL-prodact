@@ -1,7 +1,13 @@
 'use client';
 
-import { useState, useTransition } from 'react';
-import { replySupportTicketAction, updateSupportTicketAction } from './actions';
+import { useEffect, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  getSupportTicketMessagesAction,
+  replySupportTicketAction,
+  updateSupportTicketAction,
+  type SupportMessage,
+} from './actions';
 
 export interface TicketRow {
   id: number;
@@ -22,7 +28,17 @@ export default function SupportManager({ tickets }: { tickets: TicketRow[] }) {
   const [reply, setReply] = useState('');
   const [error, setError] = useState('');
   const [pending, startTransition] = useTransition();
+  const [thread, setThread] = useState<{ ticketId: number; messages: SupportMessage[] } | null>(null);
+  const router = useRouter();
   const selected = tickets.find((ticket) => ticket.id === selectedId) ?? null;
+
+  useEffect(() => {
+    if (selectedId === null) return;
+    getSupportTicketMessagesAction(selectedId).then((result) => {
+      if (result.ok) setThread({ ticketId: selectedId, messages: result.messages });
+      else setError(result.error);
+    });
+  }, [selectedId]);
 
   function sendReply() {
     if (!selected) return;
@@ -30,14 +46,21 @@ export default function SupportManager({ tickets }: { tickets: TicketRow[] }) {
     startTransition(async () => {
       const result = await replySupportTicketAction(selected.id, reply);
       if (!result.ok) setError(result.error);
-      else setReply('');
+      else {
+        setReply('');
+        const messages = await getSupportTicketMessagesAction(selected.id);
+        if (messages.ok) setThread({ ticketId: selected.id, messages: messages.messages });
+        router.refresh();
+      }
     });
   }
 
   function update(status: string, priority: string) {
     if (!selected) return;
     startTransition(async () => {
-      await updateSupportTicketAction(selected.id, status, priority);
+      const result = await updateSupportTicketAction(selected.id, status, priority);
+      if (!result.ok) setError(result.error);
+      else router.refresh();
     });
   }
 
@@ -97,6 +120,17 @@ export default function SupportManager({ tickets }: { tickets: TicketRow[] }) {
               </label>
             </div>
             {error && <div className="rounded-xl bg-red-50 p-3 text-xs text-red-700">{error}</div>}
+            <div className="max-h-72 space-y-3 overflow-y-auto rounded-xl border border-coffee-100 bg-cream-50 p-3">
+              {thread?.ticketId === selected.id ? thread.messages.map((item) => (
+                <article key={item.id} className={`rounded-lg p-3 text-sm leading-7 ${item.sender_type === 'ADMIN' ? 'bg-gold-50 text-coffee-800' : 'bg-white text-coffee-700'}`}>
+                  <div className="mb-1 flex justify-between gap-3 text-[10px] text-coffee-400">
+                    <span>{item.sender_type === 'ADMIN' ? 'پشتیبانی' : item.sender_type === 'CUSTOMER' ? 'مشتری' : 'سیستم'}</span>
+                    <time>{new Date(item.created_at).toLocaleString('fa-IR')}</time>
+                  </div>
+                  <p className="whitespace-pre-wrap">{item.message}</p>
+                </article>
+              )) : <p className="text-xs text-coffee-500">در حال بارگذاری پیام‌ها...</p>}
+            </div>
             <textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={5} placeholder="پاسخ به مشتری..." className="w-full rounded-xl border border-coffee-200 px-3 py-3 text-sm" />
             <button type="button" onClick={sendReply} disabled={pending || reply.trim().length < 2} className="btn-gold rounded-xl px-5 py-2.5 text-xs">
               ارسال پاسخ

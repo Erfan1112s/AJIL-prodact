@@ -173,7 +173,8 @@ export function CartProvider({ children }: ProviderProps) {
         // نادیده بگیر
       }
     }
-    setHydrated(true);
+    const frame = window.requestAnimationFrame(() => setHydrated(true));
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   // مرحله ۲: هر بار items عوض شد، در localStorage ذخیره کن

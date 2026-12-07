@@ -64,7 +64,8 @@ export async function submitSupportTicketAction(
       );
     });
     return { ok: true, ticketNumber };
-  } catch {
+  } catch (error) {
+    console.error('Creating support ticket failed:', error);
     return { ok: false, error: 'ثبت درخواست پشتیبانی با خطا مواجه شد. لطفاً دوباره تلاش کنید' };
   }
 }

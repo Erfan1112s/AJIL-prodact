@@ -1,8 +1,8 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { getCurrentUserId } from '@/lib/auth/session';
-import { execute, queryRows, transaction } from '@/lib/db';
+import { getActiveAdminId } from '@/lib/auth/admin';
+import { execute, transaction } from '@/lib/db';
 import { isValidPublicUrl } from '@/lib/cms/content';
 
 interface EditableSection {
@@ -17,14 +17,21 @@ interface EditableSection {
   isEnabled: boolean;
 }
 
-async function getActiveAdminId(): Promise<number | null> {
-  const id = await getCurrentUserId();
-  if (!id) return null;
-  const rows = await queryRows<{ id: number }>(
-    'SELECT id FROM admin_users WHERE id=? AND is_active=1 LIMIT 1',
-    [id]
+function isEditableSection(value: unknown): value is EditableSection {
+  if (!value || typeof value !== 'object') return false;
+  const section = value as Record<string, unknown>;
+  return (
+    typeof section.sectionKey === 'string' &&
+    typeof section.title === 'string' &&
+    typeof section.body === 'string' &&
+    typeof section.imageUrl === 'string' &&
+    typeof section.buttonText === 'string' &&
+    typeof section.buttonUrl === 'string' &&
+    Array.isArray(section.relatedIds) &&
+    section.relatedIds.every((id) => Number.isSafeInteger(id) && Number(id) > 0) &&
+    Number.isSafeInteger(section.displayOrder) &&
+    typeof section.isEnabled === 'boolean'
   );
-  return rows[0]?.id ?? null;
 }
 
 function isValidEmail(email: string): boolean {
@@ -34,7 +41,7 @@ function isValidEmail(email: string): boolean {
 export async function saveCmsPageAction(
   slug: string,
   formData: FormData,
-  sections: EditableSection[]
+  sections: unknown
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
@@ -64,11 +71,11 @@ export async function saveCmsPageAction(
   if (!isValidPublicUrl(canonicalUrl) || !isValidPublicUrl(ogImageUrl)) {
     return { ok: false, error: 'نشانی canonical یا تصویر اشتباه است' };
   }
-  if (sections.length > 40) {
+  if (!Array.isArray(sections) || sections.length > 40 || !sections.every(isEditableSection)) {
     return { ok: false, error: 'حداکثر ۴۰ بخش برای هر صفحه مجاز است' };
   }
   const keys = new Set<string>();
-  for (const section of sections) {
+  for (const section of sections as EditableSection[]) {
     if (
       !/^[a-z0-9][a-z0-9_-]{1,99}$/.test(section.sectionKey) ||
       keys.has(section.sectionKey)
@@ -83,7 +90,9 @@ export async function saveCmsPageAction(
       section.relatedIds.some((id) => !Number.isSafeInteger(id) || id <= 0) ||
       !isValidPublicUrl(section.buttonUrl) ||
       !isValidPublicUrl(section.imageUrl) ||
-      !Number.isSafeInteger(section.displayOrder)
+      !Number.isSafeInteger(section.displayOrder) ||
+      section.displayOrder < 0 ||
+      section.displayOrder > 100000
     ) {
       return { ok: false, error: 'اطلاعات یکی از بخش‌های صفحه نامعتبر است' };
     }
@@ -240,6 +249,9 @@ export async function setCmsPagePublicationAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
+  if (status !== 'DRAFT' && status !== 'PUBLISHED') {
+    return { ok: false, error: 'وضعیت انتشار نامعتبر است' };
+  }
   if (!['home', 'about', 'contact', 'terms', 'shipping', 'returns', 'privacy'].includes(slug)) {
     return { ok: false, error: 'صفحه نامعتبر است' };
   }
@@ -247,6 +259,26 @@ export async function setCmsPagePublicationAction(
     `UPDATE cms_pages SET status=?, updated_by=?,
      published_at=IF(?='PUBLISHED', CURRENT_TIMESTAMP, NULL) WHERE slug=?`,
     [status, adminId, status, slug]
+  );
+  revalidatePath('/admin/content');
+  revalidatePath(slug === 'home' ? '/' : `/${slug}`);
+  revalidatePath('/sitemap.xml');
+  return { ok: true };
+}
+
+export async function setCmsPageEnabledAction(
+  slug: string,
+  enabled: boolean
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const adminId = await getActiveAdminId();
+  if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
+  if (typeof enabled !== 'boolean') return { ok: false, error: 'وضعیت صفحه نامعتبر است' };
+  if (!['home', 'about', 'contact', 'terms', 'shipping', 'returns', 'privacy'].includes(slug)) {
+    return { ok: false, error: 'صفحه نامعتبر است' };
+  }
+  await execute(
+    'UPDATE cms_pages SET is_enabled=?, updated_by=? WHERE slug=?',
+    [enabled ? 1 : 0, adminId, slug]
   );
   revalidatePath('/admin/content');
   revalidatePath(slug === 'home' ? '/' : `/${slug}`);

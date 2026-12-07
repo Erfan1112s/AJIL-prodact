@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { getCurrentUserId } from '@/lib/auth/session';
+import { queryRows } from '@/lib/db';
 import {
   isAllowedImageType,
   optimizeImage,
@@ -37,6 +38,16 @@ export async function POST(request: NextRequest) {
   // چک احراز هویت ادمین
   const adminId = await getCurrentUserId();
   if (!adminId) {
+    return NextResponse.json(
+      { ok: false, error: 'دسترسی غیرمجاز' },
+      { status: 401 }
+    );
+  }
+  const activeAdmin = await queryRows<{ id: number }>(
+    'SELECT id FROM admin_users WHERE id=? AND is_active=1 LIMIT 1',
+    [adminId]
+  );
+  if (!activeAdmin.length) {
     return NextResponse.json(
       { ok: false, error: 'دسترسی غیرمجاز' },
       { status: 401 }

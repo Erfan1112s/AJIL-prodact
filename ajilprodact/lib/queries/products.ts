@@ -106,7 +106,6 @@ export interface GetProductsOptions {
   offset?: number;
   categoryId?: number;
   featuredOnly?: boolean;
-  productIds?: number[];
 }
 
 export async function getProducts(
@@ -117,14 +116,10 @@ export async function getProducts(
     offset = 0,
     categoryId,
     featuredOnly = false,
-    productIds,
   } = options;
 
   const conditions: string[] = ['is_active = 1'];
   const params: unknown[] = [];
-  const safeProductIds = productIds
-    ? [...new Set(productIds.filter((id) => Number.isSafeInteger(id) && id > 0))].slice(0, 100)
-    : undefined;
 
   if (categoryId !== undefined) {
     conditions.push('category_id = ?');
@@ -133,11 +128,6 @@ export async function getProducts(
 
   if (featuredOnly) {
     conditions.push('is_featured = 1');
-  }
-  if (safeProductIds) {
-    if (safeProductIds.length === 0) return [];
-    conditions.push(`id IN (${safeProductIds.map(() => '?').join(',')})`);
-    params.push(...safeProductIds);
   }
 
   const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 100);
@@ -151,9 +141,9 @@ export async function getProducts(
             created_at, updated_at
      FROM products
      WHERE ${whereClause}
-     ORDER BY ${safeProductIds ? `FIELD(id, ${safeProductIds.map(() => '?').join(',')})` : 'is_featured DESC, created_at DESC'}
+     ORDER BY is_featured DESC, created_at DESC
      LIMIT ${safeLimit} OFFSET ${safeOffset}`,
-    safeProductIds ? [...params, ...safeProductIds] : params
+    params
   );
 
   return attachVariantsAndImages(products);

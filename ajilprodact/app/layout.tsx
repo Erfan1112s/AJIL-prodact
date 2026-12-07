@@ -16,7 +16,7 @@ const vazirmatn = Vazirmatn({
 
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_BASE_URL ?? 'http://localhost:3000'
+    process.env.NEXT_PUBLIC_BASE_URL ?? 'https://ajilac.ir'
   ),
   title: {
     default: 'خرید آنلاین آجیل و خشکبار تازه',

@@ -5,7 +5,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { execute, queryRows } from '@/lib/db';
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
 
 export type ActionResult<T = Record<string, unknown>> =
   | ({ ok: true } & T)
@@ -18,7 +18,7 @@ export type ActionResult<T = Record<string, unknown>> =
 export async function approveReviewAction(
   reviewId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(
@@ -42,7 +42,7 @@ export async function approveReviewAction(
 export async function unapproveReviewAction(
   reviewId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(
@@ -66,7 +66,7 @@ export async function unapproveReviewAction(
 export async function deleteReviewAction(
   reviewId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(`DELETE FROM product_reviews WHERE id = ?`, [reviewId]);
@@ -86,7 +86,7 @@ export async function replyToReviewAction(
   reviewId: number,
   reply: string
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const trimmed = reply.trim();
@@ -128,7 +128,7 @@ export async function getReviewReplyAction(
   | { ok: true; reply: string | null; reviewTitle: string | null }
   | { ok: false; error: string }
 > {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const rows = await queryRows<{

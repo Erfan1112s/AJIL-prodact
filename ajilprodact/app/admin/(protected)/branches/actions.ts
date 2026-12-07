@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
 import { execute, queryRows, transaction, isMissingTableError } from '@/lib/db';
 
 export type ActionResult<T = Record<string, unknown>> =
@@ -13,7 +13,7 @@ export async function toggleBranchActiveAction(
   branchId: number,
   isActive: boolean
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(
@@ -31,7 +31,7 @@ export async function toggleBranchActiveAction(
 export async function deleteBranchAction(
   branchId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const rows = await queryRows<{ total: number }>(
@@ -73,7 +73,7 @@ export async function updateProductStockAction(
   productId: number,
   newTotalWeight: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   if (!Number.isInteger(newTotalWeight) || newTotalWeight < 0) {
@@ -143,7 +143,7 @@ export async function bulkUpdateProductStockAction(
   branchId: number,
   items: BulkStockItem[]
 ): Promise<ActionResult<{ updated: number }>> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   if (items.length === 0) {
@@ -218,7 +218,7 @@ export async function transferProductStockAction(
   productId: number,
   weightGrams: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   if (fromBranchId === toBranchId) {
@@ -309,7 +309,7 @@ export async function transferProductStockAction(
 export async function resetBranchInventoryAction(
   branchId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const reservedTotal = await queryRows<{ total: number }>(
@@ -405,7 +405,7 @@ export async function saveBranchAction(
   | { ok: true }
   | { ok: false; error: string; field?: string }
 > {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const name = input.name.trim();

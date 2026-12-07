@@ -9,19 +9,18 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- ==========================================
 -- حذف جدول‌ها (ترتیب: فرزندان قبل از والدین)
 -- ==========================================
+DROP TABLE IF EXISTS cms_sections;
+DROP TABLE IF EXISTS cms_pages;
+DROP TABLE IF EXISTS support_messages;
+DROP TABLE IF EXISTS support_tickets;
+DROP TABLE IF EXISTS discount_usages;
+DROP TABLE IF EXISTS discount_codes;
+DROP TABLE IF EXISTS store_settings;
 DROP TABLE IF EXISTS user_sessions;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS role_permissions;
 DROP TABLE IF EXISTS permissions;
 DROP TABLE IF EXISTS roles;
-
-DROP TABLE IF EXISTS cms_sections;
-DROP TABLE IF EXISTS cms_pages;
-DROP TABLE IF EXISTS store_settings;
-DROP TABLE IF EXISTS support_messages;
-DROP TABLE IF EXISTS support_tickets;
-DROP TABLE IF EXISTS discount_usages;
-DROP TABLE IF EXISTS discount_codes;
 
 DROP TABLE IF EXISTS review_votes;
 DROP TABLE IF EXISTS review_media;
@@ -398,8 +397,8 @@ CREATE TABLE orders (
   address               TEXT NULL,
   postal_code           VARCHAR(10) NULL,
   subtotal              DECIMAL(12, 0) NOT NULL DEFAULT 0,
-  discount_code        VARCHAR(50) NULL,
-  discount_amount      DECIMAL(12, 0) NOT NULL DEFAULT 0,
+  discount_code         VARCHAR(50) NULL,
+  discount_amount       DECIMAL(12, 0) NOT NULL DEFAULT 0,
   shipping_cost         DECIMAL(12, 0) NOT NULL DEFAULT 0,
   total_amount          DECIMAL(12, 0) NOT NULL,
   status                ENUM(
@@ -437,6 +436,109 @@ CREATE TABLE orders (
   CONSTRAINT fk_orders_branch
     FOREIGN KEY (branch_id) REFERENCES branches(id)
     ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- ==========================================
+-- جدول 16: order_items (وابسته به orders, products, product_variants)
+-- ==========================================
+CREATE TABLE order_items (
+  id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  order_id          INT UNSIGNED NOT NULL,
+  product_id        INT UNSIGNED NOT NULL,
+  variant_id        INT UNSIGNED NOT NULL,
+  product_name      VARCHAR(200) NOT NULL,
+  weight_gram       INT UNSIGNED NOT NULL,
+  packaging_type    VARCHAR(50) NOT NULL DEFAULT 'standard',
+  packaging_label   VARCHAR(100) NULL,
+  price             DECIMAL(12, 0) NOT NULL,
+  quantity          INT UNSIGNED NOT NULL DEFAULT 1,
+  created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_order_items_order (order_id),
+  KEY idx_order_items_product (product_id),
+  CONSTRAINT fk_order_items_order
+    FOREIGN KEY (order_id) REFERENCES orders(id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_order_items_product
+    FOREIGN KEY (product_id) REFERENCES products(id)
+    ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_order_items_variant
+    FOREIGN KEY (variant_id) REFERENCES product_variants(id)
+    ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- ==========================================
+-- جدول 17: product_reviews (وابسته به products, customers)
+-- ==========================================
+CREATE TABLE product_reviews (
+  id                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  product_id             INT UNSIGNED NOT NULL,
+  customer_id            INT UNSIGNED NOT NULL,
+  rating                 TINYINT UNSIGNED NOT NULL,
+  title                  VARCHAR(100) NULL,
+  body                   TEXT NULL,
+  is_verified_purchase   TINYINT(1) NOT NULL DEFAULT 0,
+  is_approved            TINYINT(1) NOT NULL DEFAULT 0,
+  approved_at            TIMESTAMP NULL,
+  admin_reply            TEXT NULL,
+  admin_reply_at         TIMESTAMP NULL,
+  helpful_count          INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_review_customer_product (customer_id, product_id),
+  KEY idx_reviews_product_approved (product_id, is_approved),
+  KEY idx_reviews_approved_created (is_approved, created_at),
+  KEY idx_reviews_customer (customer_id),
+  KEY idx_reviews_rating (rating),
+  CONSTRAINT fk_reviews_product
+    FOREIGN KEY (product_id) REFERENCES products(id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_reviews_customer
+    FOREIGN KEY (customer_id) REFERENCES customers(id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- ==========================================
+-- جدول 18: review_media (وابسته به product_reviews)
+-- ==========================================
+CREATE TABLE review_media (
+  id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  review_id      INT UNSIGNED NOT NULL,
+  media_type     ENUM('IMAGE', 'VIDEO') NOT NULL DEFAULT 'IMAGE',
+  url            VARCHAR(500) NOT NULL,
+  thumbnail_url  VARCHAR(500) NULL,
+  sort_order     INT NOT NULL DEFAULT 0,
+  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_review_media_review (review_id, sort_order),
+  CONSTRAINT fk_review_media_review
+    FOREIGN KEY (review_id) REFERENCES product_reviews(id)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+-- ==========================================
+-- جدول 19: review_votes (وابسته به product_reviews, customers)
+-- ==========================================
+CREATE TABLE review_votes (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  review_id    INT UNSIGNED NOT NULL,
+  customer_id  INT UNSIGNED NOT NULL,
+  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_review_vote (review_id, customer_id),
+  KEY idx_review_votes_review (review_id),
+  KEY idx_review_votes_customer (customer_id),
+  CONSTRAINT fk_review_votes_review
+    FOREIGN KEY (review_id) REFERENCES product_reviews(id)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_review_votes_customer
+    FOREIGN KEY (customer_id) REFERENCES customers(id)
+    ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE discount_codes (
@@ -579,104 +681,54 @@ CREATE TABLE cms_sections (
     REFERENCES cms_pages(id) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ==========================================
--- جدول 16: order_items (وابسته به orders, products, product_variants)
--- ==========================================
-CREATE TABLE order_items (
-  id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  order_id          INT UNSIGNED NOT NULL,
-  product_id        INT UNSIGNED NOT NULL,
-  variant_id        INT UNSIGNED NOT NULL,
-  product_name      VARCHAR(200) NOT NULL,
-  weight_gram       INT UNSIGNED NOT NULL,
-  packaging_type    VARCHAR(50) NOT NULL DEFAULT 'standard',
-  packaging_label   VARCHAR(100) NULL,
-  price             DECIMAL(12, 0) NOT NULL,
-  quantity          INT UNSIGNED NOT NULL DEFAULT 1,
-  created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_order_items_order (order_id),
-  KEY idx_order_items_product (product_id),
-  CONSTRAINT fk_order_items_order
-    FOREIGN KEY (order_id) REFERENCES orders(id)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT fk_order_items_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_order_items_variant
-    FOREIGN KEY (variant_id) REFERENCES product_variants(id)
-    ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO cms_pages
+  (slug, page_type, title, introduction, status, is_enabled, robots_index)
+VALUES
+  ('home','HOME','خرید آنلاین آجیل و خشکبار تازه','پسته، بادام، فندق و خشکبار را با بررسی وزن، بسته‌بندی و قیمت انتخاب کنید.','PUBLISHED',1,1),
+  ('about','ABOUT','درباره ما','داستان و معرفی کسب‌وکار را از پنل مدیریت تکمیل کنید.','DRAFT',1,1),
+  ('contact','CONTACT','تماس با ما','راه‌های تماس پس از تکمیل اطلاعات کسب‌وکار نمایش داده می‌شوند.','DRAFT',1,1),
+  ('terms','TERMS','قوانین و مقررات خرید','پیش‌نویس؛ پیش از انتشار توسط مالک کسب‌وکار بازبینی شود.','DRAFT',1,1),
+  ('shipping','SHIPPING','شرایط ارسال و تحویل سفارش','پیش‌نویس؛ اطلاعات هزینه و زمان باید با روش‌های فعال فروشگاه تطبیق داده شوند.','DRAFT',1,1),
+  ('returns','RETURNS','شرایط بازگشت و مرجوعی کالا','پیش‌نویس؛ پیش از انتشار، قوانین جاری و فرایندهای فروشگاه بررسی شوند.','DRAFT',1,1),
+  ('privacy','PRIVACY','سیاست حریم خصوصی','پیش‌نویس؛ رویه واقعی نگهداری و استفاده از داده‌ها را پیش از انتشار تکمیل کنید.','DRAFT',1,1);
 
-
--- ==========================================
--- جدول 17: product_reviews (وابسته به products, customers)
--- ==========================================
-CREATE TABLE product_reviews (
-  id                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  product_id             INT UNSIGNED NOT NULL,
-  customer_id            INT UNSIGNED NOT NULL,
-  rating                 TINYINT UNSIGNED NOT NULL,
-  title                  VARCHAR(100) NULL,
-  body                   TEXT NULL,
-  is_verified_purchase   TINYINT(1) NOT NULL DEFAULT 0,
-  is_approved            TINYINT(1) NOT NULL DEFAULT 0,
-  approved_at            TIMESTAMP NULL,
-  admin_reply            TEXT NULL,
-  admin_reply_at         TIMESTAMP NULL,
-  helpful_count          INT UNSIGNED NOT NULL DEFAULT 0,
-  created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_review_customer_product (customer_id, product_id),
-  KEY idx_reviews_product_approved (product_id, is_approved),
-  KEY idx_reviews_approved_created (is_approved, created_at),
-  KEY idx_reviews_customer (customer_id),
-  KEY idx_reviews_rating (rating),
-  CONSTRAINT fk_reviews_product
-    FOREIGN KEY (product_id) REFERENCES products(id)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT fk_reviews_customer
-    FOREIGN KEY (customer_id) REFERENCES customers(id)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
--- ==========================================
--- جدول 18: review_media (وابسته به product_reviews)
--- ==========================================
-CREATE TABLE review_media (
-  id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  review_id      INT UNSIGNED NOT NULL,
-  media_type     ENUM('IMAGE', 'VIDEO') NOT NULL DEFAULT 'IMAGE',
-  url            VARCHAR(500) NOT NULL,
-  thumbnail_url  VARCHAR(500) NULL,
-  sort_order     INT NOT NULL DEFAULT 0,
-  created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  KEY idx_review_media_review (review_id, sort_order),
-  CONSTRAINT fk_review_media_review
-    FOREIGN KEY (review_id) REFERENCES product_reviews(id)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-
--- ==========================================
--- جدول 19: review_votes (وابسته به product_reviews, customers)
--- ==========================================
-CREATE TABLE review_votes (
-  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  review_id    INT UNSIGNED NOT NULL,
-  customer_id  INT UNSIGNED NOT NULL,
-  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_review_vote (review_id, customer_id),
-  KEY idx_review_votes_review (review_id),
-  KEY idx_review_votes_customer (customer_id),
-  CONSTRAINT fk_review_votes_review
-    FOREIGN KEY (review_id) REFERENCES product_reviews(id)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT fk_review_votes_customer
-    FOREIGN KEY (customer_id) REFERENCES customers(id)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO cms_sections
+  (page_id, section_key, title, body, button_text, button_url, display_order, is_enabled)
+SELECT p.id, s.section_key, s.title, s.body, s.button_text, s.button_url, s.display_order, 1
+FROM cms_pages p
+JOIN (
+  SELECT 'home' AS slug, 'hero' AS section_key, 'خرید آنلاین آجیل و خشکبار تازه' AS title,
+    'پسته، بادام، فندق و خشکبار را با بررسی وزن، بسته‌بندی و قیمت انتخاب کنید.' AS body,
+    'مشاهده محصولات' AS button_text, '/products' AS button_url, 10 AS display_order
+  UNION ALL SELECT 'home','promo','پیشنهاد ویژه فروشگاه','متن پیشنهاد خود را اینجا بنویسید. پیش از ثبت پیشنهاد، شرایط و قیمت نهایی را بررسی کنید.','مشاهده محصولات','/products',20
+  UNION ALL SELECT 'home','featured_categories','دسته‌بندی‌های منتخب','دسته‌بندی‌ها از فهرست ثبت‌شده فروشگاه انتخاب می‌شوند.',NULL,NULL,30
+  UNION ALL SELECT 'home','featured_products','محصولات منتخب','قیمت و موجودی محصولات از اطلاعات ثبت‌شده در پنل مدیریت خوانده می‌شود.',NULL,NULL,40
+  UNION ALL SELECT 'home','about_intro','انتخاب آگاهانه','مشخصات، وزن و قیمت هر گزینه را پیش از ثبت سفارش بررسی کنید.',NULL,NULL,50
+  UNION ALL SELECT 'home','why_choose_us','چرا از ما خرید کنید؟','اطلاعات قابل بررسی محصول، انتخاب وزن و بسته‌بندی و نمایش هزینه ارسال پیش از پرداخت.',NULL,NULL,60
+  UNION ALL SELECT 'home','trust','خرید آگاهانه و شفاف','هزینه ارسال و مبلغ نهایی پیش از پرداخت در مرحله تسویه نمایش داده می‌شود.',NULL,NULL,70
+  UNION ALL SELECT 'home','home_contact','نیاز به راهنمایی دارید؟','اطلاعات تماس پس از تکمیل توسط مدیر نمایش داده می‌شود.','تماس با ما','/contact',80
+  UNION ALL SELECT 'home','footer_content','درباره فروشگاه',NULL,NULL,NULL,90
+  UNION ALL SELECT 'terms','terms-general','شرایط عمومی خرید','این پیش‌نویس باید با رویه واقعی فروشگاه و مقررات لازم‌الاجرا تطبیق و توسط مالک کسب‌وکار بازبینی شود.',NULL,NULL,10
+  UNION ALL SELECT 'terms','terms-customer','مسئولیت‌های مشتری','مشتری مسئول ارائه اطلاعات صحیح برای ثبت سفارش و تحویل است. جزئیات تکمیلی را پیش از انتشار مشخص کنید.',NULL,NULL,20
+  UNION ALL SELECT 'terms','terms-product-pricing','اطلاعات کالا و قیمت','مشخصات، وزن یا اندازه بسته، قیمت و وضعیت موجودی هر کالا در صفحه همان محصول نمایش داده می‌شود.',NULL,NULL,30
+  UNION ALL SELECT 'terms','terms-order','ثبت سفارش','جزئیات ثبت و تأیید سفارش باید مطابق فرایند فعال فروشگاه تکمیل شود.',NULL,NULL,40
+  UNION ALL SELECT 'terms','terms-payment','شرایط پرداخت','روش‌های پرداخت فعال را مطابق تنظیمات واقعی درگاه و فرایند فروشگاه شرح دهید. اطلاعات محرمانه پرداخت را درج نکنید.',NULL,NULL,50
+  UNION ALL SELECT 'terms','terms-cancel','لغو سفارش','زمان و روش درخواست لغو را بر اساس وضعیت آماده‌سازی و ارسال، پس از تطبیق با قوانین جاری، درج کنید.',NULL,NULL,60
+  UNION ALL SELECT 'terms','terms-seller','مسئولیت‌های فروشگاه','مسئولیت‌های فروشگاه را مطابق رویه عملیاتی و تعهدات قانونی واقعی تکمیل کنید.',NULL,NULL,70
+  UNION ALL SELECT 'terms','terms-privacy','حریم خصوصی و اطلاعات مشتری','استفاده از اطلاعات را مطابق رویه واقعی فروشگاه و قوانین مربوط توضیح دهید.',NULL,NULL,80
+  UNION ALL SELECT 'terms','terms-dispute','رسیدگی به اختلاف','راه تماس و مراحل بررسی اختلاف را مشخص کنید؛ این متن جایگزین حقوق قانونی طرفین نیست.',NULL,NULL,90
+  UNION ALL SELECT 'shipping','shipping-methods','روش‌های ارسال','روش‌ها، محدوده، هزینه و زمان را فقط پس از تطبیق با گزینه‌های واقعی تسویه‌حساب و قراردادهای فعال تکمیل کنید.',NULL,NULL,10
+  UNION ALL SELECT 'shipping','shipping-areas','محدوده‌های تحت پوشش','استان‌ها و شهرهای قابل ارسال را مطابق روش‌های فعال حمل‌ونقل ثبت کنید.',NULL,NULL,20
+  UNION ALL SELECT 'shipping','shipping-estimates','زمان آماده‌سازی و تحویل','زمان را فقط در صورت تأیید عملیاتی درج کنید؛ از اعلام زمان قطعی تأییدنشده خودداری شود.',NULL,NULL,30
+  UNION ALL SELECT 'shipping','shipping-fees','هزینه ارسال و ارسال رایگان','هزینه و هر شرط تخفیف باید با محاسبه‌گر فعلی فروشگاه یکسان باشد.',NULL,NULL,40
+  UNION ALL SELECT 'shipping','shipping-tracking','پیگیری سفارش','روش پیگیری را مطابق فرایند واقعی فروشگاه توضیح دهید.',NULL,NULL,50
+  UNION ALL SELECT 'shipping','shipping-responsibility','تحویل و شرایط استثنایی','روش هماهنگی تحویل و اطلاع‌رسانی تأخیر را با رویه اجرایی واقعی تکمیل کنید.',NULL,NULL,60
+  UNION ALL SELECT 'returns','returns-general','درخواست بازگشت کالا','این پیش‌نویس باید با مقررات جاری و ماهیت مواد غذایی تطبیق و پیش از انتشار بازبینی شود.',NULL,NULL,10
+  UNION ALL SELECT 'returns','returns-conditions','شرایط بررسی درخواست','وضعیت کالا، بسته‌بندی، زمان ثبت درخواست و مدارک لازم را اعلام کنید؛ از وعده بازگشت بی‌قیدوشرط خودداری شود.',NULL,NULL,20
+  UNION ALL SELECT 'returns','returns-damage','کالای آسیب‌دیده یا معیوب','روش ثبت گزارش آسیب یا عیب، تصاویر موردنیاز و مسیر بررسی را شرح دهید.',NULL,NULL,30
+  UNION ALL SELECT 'returns','returns-incorrect','مغایرت یا کالای اشتباه','مهلت و راه تماس برای گزارش مغایرت را مطابق رویه واقعی درج کنید.',NULL,NULL,40
+  UNION ALL SELECT 'returns','returns-food-safety','محصولات غذایی و بسته‌بندی بازشده','درخواست کالای آسیب‌دیده، معیوب، اشتباه یا بسته‌بندی بازشده را جداگانه بررسی کنید؛ ملاحظات بهداشت مواد غذایی و حقوق قانونی مشتری را در نظر بگیرید.',NULL,NULL,50
+  UNION ALL SELECT 'returns','returns-refund','فرایند و زمان بازپرداخت','مراحل و بازه زمانی را فقط مطابق فرایند مالی واقعی درج کنید.',NULL,NULL,60
+  UNION ALL SELECT 'returns','returns-support','راه ارتباط برای پیگیری','راه تماس را پس از تکمیل اطلاعات پشتیبانی به‌صورت مرکزی ثبت کنید.',NULL,NULL,70
+  UNION ALL SELECT 'returns','returns-exclusions','موارد نیازمند بررسی جداگانه','هر محدودیت را فقط پس از بررسی انطباق آن با قوانین جاری درج کنید؛ این پیش‌نویس ادعای تأیید حقوقی ندارد.',NULL,NULL,80
+) s ON s.slug=p.slug;

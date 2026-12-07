@@ -6,7 +6,7 @@
 import { revalidatePath } from 'next/cache';
 import type { ResultSetHeader } from 'mysql2';
 import { db, execute, queryRows } from '@/lib/db';
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
 
 // ==========================================
 // تایپ‌ها
@@ -68,7 +68,7 @@ function toSlug(text: string): string {
 export async function saveCategoryAction(
   input: CategoryFormInput
 ): Promise<ActionResult<{ categoryId: number }>> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   // اعتبارسنجی
@@ -209,7 +209,7 @@ async function checkIsDescendant(
 export async function deleteCategoryAction(
   categoryId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   // چک: آیا محصولی در این دسته هست؟
@@ -255,7 +255,7 @@ export async function toggleCategoryActiveAction(
   categoryId: number,
   isActive: boolean
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(`UPDATE categories SET is_active = ? WHERE id = ?`, [
@@ -287,7 +287,7 @@ export async function updateCategorySortAction(
   categoryId: number,
   sortOrder: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(`UPDATE categories SET sort_order = ? WHERE id = ?`, [

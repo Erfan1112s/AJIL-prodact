@@ -35,6 +35,11 @@ export default function CmsPublicPage({
               {page.introduction}
             </p>
           )}
+          {page.page_type === 'TERMS' && page.published_at && (
+            <p className="mt-3 text-xs text-coffee-500">
+              آخرین به‌روزرسانی: {new Date(page.published_at).toLocaleDateString('fa-IR')}
+            </p>
+          )}
         </Container>
       </section>
       <Container className="space-y-5 py-10">

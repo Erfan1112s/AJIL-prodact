@@ -16,7 +16,7 @@ export async function getCmsMetadata(
   const title = result.page.seo_title || result.page.title;
   const description =
     result.page.seo_description || result.page.introduction || undefined;
-  const canonical = result.page.canonical_url || `/${slug}`;
+  const canonical = result.page.canonical_url || (slug === 'home' ? '/' : `/${slug}`);
   return {
     title,
     description,

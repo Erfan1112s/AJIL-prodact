@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getBusinessInfo, type CmsPage } from '@/lib/cms/content';
 import { queryRows } from '@/lib/db';
+import ContentPageControls from './ContentPageControls';
 
 export const metadata: Metadata = {
   title: 'مدیریت محتوای سایت',
@@ -27,6 +28,12 @@ export default async function ContentDashboardPage() {
      FROM cms_pages ORDER BY FIELD(slug,'home','about','contact','terms','shipping','returns'), title`
   );
   const business = await getBusinessInfo();
+  const homepageSections = await queryRows<{ section_key: string }>(
+    `SELECT section_key FROM cms_sections
+     WHERE page_id=(SELECT id FROM cms_pages WHERE slug='home' LIMIT 1)
+       AND is_enabled=1`
+  );
+  const homeHasHero = homepageSections.some((section) => section.section_key === 'hero');
   const publishedSlugs = new Set(
     pages.filter((page) => page.status === 'PUBLISHED' && page.is_enabled).map((page) => page.slug)
   );
@@ -42,11 +49,13 @@ export default async function ContentDashboardPage() {
   );
 
   const checklist = [
+    { title: 'محتوای اصلی صفحه خانه', done: publishedSlugs.has('home') && homeHasHero, href: '/admin/content/home' },
     { title: 'اطلاعات هویت کسب‌وکار', done: Boolean(business.business_name && business.legal_owner_name), href: '/admin/content/business' },
-    { title: 'نشانی و اطلاعات تماس', done: Boolean(business.business_phone && business.business_address && business.postal_code), href: '/admin/content/business' },
+    { title: 'نشانی و اطلاعات تماس', done: Boolean((business.business_phone || business.mobile_number || business.business_email) && business.business_address && business.postal_code), href: '/admin/content/business' },
     { title: 'صفحه درباره ما', done: publishedSlugs.has('about'), href: '/admin/content/about' },
-    { title: 'صفحه تماس با ما', done: publishedSlugs.has('contact') && Boolean(business.business_phone), href: '/admin/content/contact' },
+    { title: 'صفحه تماس با ما', done: publishedSlugs.has('contact') && Boolean(business.business_phone || business.mobile_number || business.business_email), href: '/admin/content/contact' },
     { title: 'قوانین خرید', done: publishedSlugs.has('terms'), href: '/admin/content/terms' },
+    { title: 'سیاست حریم خصوصی', done: publishedSlugs.has('privacy'), href: '/admin/content/privacy' },
     { title: 'شرایط ارسال', done: publishedSlugs.has('shipping'), href: '/admin/content/shipping' },
     { title: 'شرایط مرجوعی', done: publishedSlugs.has('returns'), href: '/admin/content/returns' },
     { title: 'محصول فعال با قیمت معتبر', done: Number(pricingRows[0]?.product_count ?? 0) > 0, href: '/admin/products' },
@@ -78,6 +87,10 @@ export default async function ContentDashboardPage() {
                   <Link href={`/admin/content/${slug}`} className="rounded-lg bg-gold-50 px-3 py-2 text-xs font-bold text-gold-800">ویرایش</Link>
                   <Link href={`/admin/content/preview/${slug}`} className="rounded-lg border border-coffee-200 px-3 py-2 text-xs text-coffee-700">پیش‌نمایش</Link>
                 </div>
+                <p className="mt-3 text-[10px] text-coffee-400">
+                  آخرین تغییر: {page ? new Date(page.updated_at).toLocaleString('fa-IR') : '—'}
+                </p>
+                {page && <div className="mt-3"><ContentPageControls slug={slug} enabled={page.is_enabled === 1} /></div>}
               </article>
             );
           })}

@@ -3,7 +3,7 @@
 
 import type { Metadata } from 'next';
 import { isMissingTableError, queryRows } from '@/lib/db';
-import SettingsManager from './SettingsManager';
+import SettingsManager, { type SettingsMap } from './SettingsManager';
 
 export const metadata: Metadata = {
   title: 'تنظیمات',

@@ -5,7 +5,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { execute, transaction, queryRows } from '@/lib/db';
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
+import type { RowDataPacket } from 'mysql2/promise';
 
 // ==========================================
 // تایپ‌های ورودی
@@ -169,7 +170,7 @@ function normalizeDate(value: string | null | undefined): string | null {
 export async function saveProductAction(
   input: ProductFormInput
 ): Promise<ActionResult<{ productId: number }>> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) {
     return { ok: false, error: 'دسترسی غیرمجاز' };
   }
@@ -390,18 +391,13 @@ export async function saveProductAction(
 
         const existingBatch =
           batch.id !== undefined
-            ? await conn.query(
+            ? await conn.query<RowDataPacket[]>(
                 `SELECT id FROM batches WHERE id = ? AND product_id = ? LIMIT 1`,
                 [batch.id, pid]
               )
             : null;
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const hasExisting =
-          existingBatch &&
-          Array.isArray((existingBatch as any)[0]) &&
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          ((existingBatch as any)[0] as unknown[]).length > 0;
+        const hasExisting = existingBatch !== null && existingBatch[0].length > 0;
 
         if (hasExisting && batch.id) {
           await conn.query(
@@ -505,7 +501,7 @@ export async function toggleProductActiveAction(
   productId: number,
   isActive: boolean
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   await execute(`UPDATE products SET is_active = ? WHERE id = ?`, [
@@ -526,7 +522,7 @@ export async function toggleProductActiveAction(
 export async function deleteProductAction(
   productId: number
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   const usedInOrders = await queryRows<{ cnt: number }>(
@@ -571,7 +567,7 @@ export async function updateVariantPriceAction(
   newPrice: number,
   newComparePrice: number | null
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   if (!Number.isInteger(newPrice) || newPrice <= 0) {
@@ -614,7 +610,7 @@ export async function updateBatchFreshnessAction(
   freshnessScore: number,
   mode: 'MANUAL' | 'AUTO'
 ): Promise<ActionResult> {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
 
   if (
