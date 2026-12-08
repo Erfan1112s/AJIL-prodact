@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getActiveAdminId } from '@/lib/auth/admin';
 import { execute, transaction } from '@/lib/db';
 import { isValidPublicUrl } from '@/lib/cms/content';
+import { requirePermission } from '@/lib/auth/rbac';
 
 interface EditableSection {
   sectionKey: string;
@@ -45,6 +46,7 @@ export async function saveCmsPageAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
+  await requirePermission(adminId, 'settings.write');
   if (!['home', 'about', 'contact', 'terms', 'shipping', 'returns', 'privacy'].includes(slug)) {
     return { ok: false, error: 'صفحه نامعتبر است' };
   }
@@ -188,6 +190,7 @@ export async function saveBusinessInfoAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
+  await requirePermission(adminId, 'settings.write');
 
   const entries = BUSINESS_KEYS.map((key) => [
     key,
@@ -249,6 +252,7 @@ export async function setCmsPagePublicationAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
+  await requirePermission(adminId, 'settings.write');
   if (status !== 'DRAFT' && status !== 'PUBLISHED') {
     return { ok: false, error: 'وضعیت انتشار نامعتبر است' };
   }
@@ -272,6 +276,7 @@ export async function setCmsPageEnabledAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const adminId = await getActiveAdminId();
   if (!adminId) return { ok: false, error: 'دسترسی غیرمجاز' };
+  await requirePermission(adminId, 'settings.write');
   if (typeof enabled !== 'boolean') return { ok: false, error: 'وضعیت صفحه نامعتبر است' };
   if (!['home', 'about', 'contact', 'terms', 'shipping', 'returns', 'privacy'].includes(slug)) {
     return { ok: false, error: 'صفحه نامعتبر است' };

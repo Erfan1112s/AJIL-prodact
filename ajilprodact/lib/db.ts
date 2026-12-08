@@ -1,17 +1,19 @@
 // lib/db.ts
 import mysql, { type Pool } from 'mysql2/promise';
+import { getDatabaseConfig } from '@/lib/env';
 
 declare global {
   var __mysqlPool: Pool | undefined;
 }
 
 function createPool(): Pool {
+  const config = getDatabaseConfig();
   return mysql.createPool({
-    host: process.env.DB_HOST ?? '127.0.0.1',
-    port: Number(process.env.DB_PORT ?? 3306),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
+    host: config.host,
+    port: config.port,
+    user: config.user,
+    password: config.password,
+    database: config.database,
     waitForConnections: true,
     connectionLimit: 5,
     maxIdle: 2,

@@ -3,7 +3,7 @@
 
 'use server';
 
-import { db, queryRows, execute } from '@/lib/db';
+import { db, queryRows } from '@/lib/db';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import { requestOtp, verifyOtp } from '@/lib/auth/otp';
 import {

@@ -2,14 +2,14 @@
 // API برای خواندن اطلاعات مشتری فعلی
 
 import { NextResponse } from 'next/server';
-import { db, queryRows, execute } from '@/lib/db';
+import { queryRows } from '@/lib/db';
 import { getCurrentCustomerId } from '@/lib/auth/customer-session';
 import type { CustomerRow } from '@/lib/types';
 
 export async function GET() {
   const id = await getCurrentCustomerId();
   if (!id) {
-    return NextResponse.json({ ok: false, error: 'وارد نشده‌اید' });
+    return NextResponse.json({ ok: false, error: 'وارد نشده‌اید' }, { status: 401 });
   }
 
   const rows = await queryRows<CustomerRow>(
@@ -22,7 +22,7 @@ export async function GET() {
   const customer = list[0];
 
   if (!customer) {
-    return NextResponse.json({ ok: false, error: 'حساب یافت نشد' });
+    return NextResponse.json({ ok: false, error: 'حساب یافت نشد' }, { status: 404 });
   }
 
   return NextResponse.json({ ok: true, customer });

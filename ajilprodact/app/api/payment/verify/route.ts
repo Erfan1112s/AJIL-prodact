@@ -143,6 +143,34 @@ export async function GET(request: NextRequest) {
   }
 
   if (searchParams.get('Status') !== 'OK') {
+    await transaction(async (conn) => {
+      const [lockedRows] = await conn.query<PaymentOrderRow[]>(
+        `SELECT id, order_number, status, branch_id
+         FROM orders WHERE order_number=? LIMIT 1 FOR UPDATE`,
+        [order.order_number]
+      );
+      const locked = lockedRows[0];
+      if (!locked || locked.status !== 'PENDING') return;
+      if (locked.branch_id) {
+        const [items] = await conn.query<PaymentOrderItemRow[]>(
+          `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
+          [locked.id]
+        );
+        for (const item of items) {
+          await conn.execute(
+            `UPDATE product_branch_stock
+             SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
+             WHERE branch_id=? AND product_id=?`,
+            [Number(item.weight_gram) * Number(item.quantity), locked.branch_id, item.product_id]
+          );
+        }
+      }
+      await conn.execute(
+        `UPDATE orders SET status='CANCELLED', checkout_request_key=NULL
+         WHERE id=? AND status='PENDING'`,
+        [locked.id]
+      );
+    }).catch(() => undefined);
     return paymentRedirect(baseUrl, '/checkout/error', {
       order: order.order_number,
       reason: 'cancelled',
@@ -229,10 +257,11 @@ export async function GET(request: NextRequest) {
       const weight = Number(item.weight_gram) * Number(item.quantity);
       const [stockResult] = await conn.execute<ResultSetHeader>(
         `UPDATE product_branch_stock
-         SET total_weight_grams = total_weight_grams - ?
+         SET total_weight_grams = total_weight_grams - ?,
+             reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
          WHERE branch_id = ? AND product_id = ?
            AND total_weight_grams - reserved_weight_grams >= ?`,
-        [weight, branchId, item.product_id, weight]
+        [weight, weight, branchId, item.product_id, weight]
       );
       if (stockResult.affectedRows !== 1) {
         throw new Error(

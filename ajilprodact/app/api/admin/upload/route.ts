@@ -6,8 +6,8 @@ import { writeFile, mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { getCurrentUserId } from '@/lib/auth/session';
-import { queryRows } from '@/lib/db';
+import { getActiveAdminId } from '@/lib/auth/admin';
+import { requirePermission } from '@/lib/auth/rbac';
 import {
   isAllowedImageType,
   optimizeImage,
@@ -36,21 +36,19 @@ const MAX_OUTPUT_SIZE = 900 * 1024;
 
 export async function POST(request: NextRequest) {
   // چک احراز هویت ادمین
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) {
     return NextResponse.json(
       { ok: false, error: 'دسترسی غیرمجاز' },
       { status: 401 }
     );
   }
-  const activeAdmin = await queryRows<{ id: number }>(
-    'SELECT id FROM admin_users WHERE id=? AND is_active=1 LIMIT 1',
-    [adminId]
-  );
-  if (!activeAdmin.length) {
+  try {
+    await requirePermission(adminId, 'products.write');
+  } catch {
     return NextResponse.json(
       { ok: false, error: 'دسترسی غیرمجاز' },
-      { status: 401 }
+      { status: 403 }
     );
   }
 

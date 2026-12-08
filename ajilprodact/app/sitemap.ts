@@ -32,12 +32,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: baseUrl, changeFrequency: 'daily', priority: 1 },
     ...pages
       .filter((page) => page.slug !== 'home')
-      .map((page) => ({
-        url: `${baseUrl}/${page.slug}`,
-        lastModified: new Date(page.updated_at),
-        changeFrequency: 'monthly' as const,
-        priority: 0.6,
-      })),
+      .flatMap((page) => {
+        const date = new Date(page.updated_at);
+        const entry = {
+          url: `${baseUrl}/${page.slug}`,
+          changeFrequency: 'monthly' as const,
+          priority: 0.6,
+        };
+        return Number.isNaN(date.getTime())
+          ? [entry]
+          : [{ ...entry, lastModified: date }];
+      }),
     ...categories.map((category) => ({
       url: `${baseUrl}/categories/${category.slug}`,
       changeFrequency: 'weekly' as const,

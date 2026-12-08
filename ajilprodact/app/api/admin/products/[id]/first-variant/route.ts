@@ -3,18 +3,27 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { queryRows } from '@/lib/db';
-import { getCurrentUserId } from '@/lib/auth/session';
+import { getActiveAdminId } from '@/lib/auth/admin';
+import { requirePermission } from '@/lib/auth/rbac';
 import type { ProductVariantRow } from '@/lib/types';
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const adminId = await getCurrentUserId();
+  const adminId = await getActiveAdminId();
   if (!adminId) {
     return NextResponse.json(
       { ok: false, error: 'دسترسی غیرمجاز' },
       { status: 401 }
+    );
+  }
+  try {
+    await requirePermission(adminId, 'products.read');
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: 'دسترسی غیرمجاز' },
+      { status: 403 }
     );
   }
 

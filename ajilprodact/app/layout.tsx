@@ -14,10 +14,13 @@ const vazirmatn = Vazirmatn({
   preload: true,
 });
 
+const baseUrl = (process.env.NEXT_PUBLIC_BASE_URL ?? 'https://ajilac.ir').replace(
+  /\/$/,
+  ''
+);
+
 export const metadata: Metadata = {
-  metadataBase: new URL(
-    process.env.NEXT_PUBLIC_BASE_URL ?? 'https://ajilac.ir'
-  ),
+  metadataBase: new URL(baseUrl),
   title: {
     default: 'خرید آنلاین آجیل و خشکبار تازه',
     template: '%s | آجیل و خشکبار',
@@ -32,6 +35,29 @@ export const metadata: Metadata = {
     siteName: 'کاتالوگ آجیل',
   },
   robots: { index: true, follow: true },
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {}),
+};
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${baseUrl}/#organization`,
+      name: 'آجیل و خشکبار',
+      url: `${baseUrl}/`,
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${baseUrl}/#website`,
+      url: `${baseUrl}/`,
+      name: 'آجیل و خشکبار',
+      inLanguage: 'fa-IR',
+      publisher: { '@id': `${baseUrl}/#organization` },
+    },
+  ],
 };
 
 export const viewport: Viewport = {
@@ -47,6 +73,10 @@ export default function RootLayout({
   return (
     <html lang="fa" dir="rtl" className={vazirmatn.variable}>
       <body className="font-sans antialiased bg-cream-50 text-coffee-900 min-h-screen flex flex-col">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+        />
         <CartProvider>{children}</CartProvider>
       </body>
     </html>

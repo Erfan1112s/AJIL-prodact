@@ -15,7 +15,7 @@ export type ActionResult<T = Record<string, unknown>> =
   | ({ ok: true } & T)
   | { ok: false; error: string };
 
-class ManualPaymentStockError extends Error {}
+class ManualPaymentStockError extends Error { }
 
 export async function confirmManualPayment(
   orderId: number,
@@ -97,10 +97,11 @@ export async function confirmManualPayment(
         const weight = Number(item.weight_gram) * Number(item.quantity);
         const [stockResult] = await conn.execute<ResultSetHeader>(
           `UPDATE product_branch_stock
-              SET total_weight_grams = total_weight_grams - ?
+              SET total_weight_grams = total_weight_grams - ?,
+                  reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
             WHERE branch_id = ? AND product_id = ?
               AND total_weight_grams - reserved_weight_grams >= ?`,
-          [weight, branchId, item.product_id, weight],
+          [weight, weight, branchId, item.product_id, weight],
         );
         if (stockResult.affectedRows !== 1) {
           throw new ManualPaymentStockError(
@@ -199,8 +200,9 @@ export async function changeOrderStatusAction(
     customer_phone: string;
     customer_name: string;
     total_amount: number;
+    branch_id: number | null;
   }>(
-    `SELECT id, status, customer_phone, customer_name, total_amount
+    `SELECT id, status, customer_phone, customer_name, total_amount, branch_id
      FROM orders WHERE order_number = ? LIMIT 1`,
     [orderNumber]
   );
@@ -215,7 +217,6 @@ export async function changeOrderStatusAction(
     };
   }
 
-  // اعتبارسنجی انتقال
   if (!canTransition(order.status, newStatus)) {
     return {
       ok: false,
@@ -223,22 +224,52 @@ export async function changeOrderStatusAction(
     };
   }
 
-  // اگر به DELIVERED تغییر می‌کند، شمارنده مشتری را زیاد کن
-  const willBeDelivered =
-    newStatus === 'DELIVERED' && order.status !== 'DELIVERED';
+  await transaction(async (conn) => {
+    const [lockedRows] = await conn.query<Array<RowDataPacket & { id: number; status: OrderStatus; branch_id: number | null }>>(
+      `SELECT id, status, branch_id FROM orders WHERE order_number=? LIMIT 1 FOR UPDATE`,
+      [orderNumber]
+    );
+    const locked = lockedRows[0];
+    if (!locked || locked.status !== order.status) {
+      throw new Error('وضعیت سفارش تغییر کرده است؛ صفحه را تازه‌سازی کنید');
+    }
 
-  await execute(
-    `UPDATE orders SET status = ? WHERE order_number = ?`,
-    [newStatus, orderNumber]
-  );
+    if (newStatus === 'CANCELLED') {
+      const [items] = await conn.query<Array<RowDataPacket & { product_id: number; weight_gram: number; quantity: number }>>(
+        `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
+        [locked.id]
+      );
+      for (const item of items) {
+        const weight = Number(item.weight_gram) * Number(item.quantity);
+        const branchId = locked.branch_id;
+        if (!branchId) continue;
+        if (locked.status === 'PENDING') {
+          await conn.execute(
+            `UPDATE product_branch_stock
+             SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
+             WHERE branch_id=? AND product_id=?`,
+            [weight, branchId, item.product_id]
+          );
+        } else {
+          await conn.execute(
+            `UPDATE product_branch_stock
+             SET total_weight_grams = total_weight_grams + ?
+             WHERE branch_id=? AND product_id=?`,
+            [weight, branchId, item.product_id]
+          );
+        }
+      }
+    }
 
-  // اگر لغو شد، اطلاع بده
-  if (newStatus === 'CANCELLED') {
-    // TODO: ارسال پیامک لغو
-  }
+    const [updateResult] = await conn.execute<ResultSetHeader>(
+      `UPDATE orders SET status=? WHERE id=? AND status=?`,
+      [newStatus, locked.id, locked.status]
+    );
+    if (updateResult.affectedRows !== 1) {
+      throw new Error('وضعیت سفارش تغییر کرده است؛ صفحه را تازه‌سازی کنید');
+    }
+  });
 
-  // اگر ارسال شد، کد رهگیری را خواسته باشیم (بعداً با SMS)
-  void willBeDelivered;
   void sendOrderConfirmationSms;
 
   revalidatePath('/admin/orders');
