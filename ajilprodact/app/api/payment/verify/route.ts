@@ -156,13 +156,21 @@ export async function GET(request: NextRequest) {
           `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
           [locked.id]
         );
-        for (const item of items) {
-          await conn.execute(
+        for (const item of items.sort((a, b) => Number(a.product_id) - Number(b.product_id))) {
+          const weight = Number(item.weight_gram) * Number(item.quantity);
+          if (!Number.isSafeInteger(weight) || weight <= 0) {
+            throw new Error(`Invalid reservation for order ${locked.order_number}.`);
+          }
+          const [releaseResult] = await conn.execute<ResultSetHeader>(
             `UPDATE product_branch_stock
-             SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
-             WHERE branch_id=? AND product_id=?`,
-            [Number(item.weight_gram) * Number(item.quantity), locked.branch_id, item.product_id]
+             SET reserved_weight_grams = reserved_weight_grams - ?
+             WHERE branch_id=? AND product_id=?
+               AND reserved_weight_grams >= ?`,
+            [weight, locked.branch_id, item.product_id, weight]
           );
+          if (releaseResult.affectedRows !== 1) {
+            throw new Error(`Insufficient reservation for cancelled order ${locked.order_number}.`);
+          }
         }
       }
       await conn.execute(
@@ -253,19 +261,23 @@ export async function GET(request: NextRequest) {
       throw new Error(`No fulfillment branch is available for order ${lockedOrder.order_number}.`);
     }
 
-    for (const item of items) {
+    for (const item of items.sort((a, b) => Number(a.product_id) - Number(b.product_id))) {
       const weight = Number(item.weight_gram) * Number(item.quantity);
+      if (!Number.isSafeInteger(weight) || weight <= 0) {
+        throw new Error(`Invalid item weight for order ${lockedOrder.order_number}.`);
+      }
       const [stockResult] = await conn.execute<ResultSetHeader>(
         `UPDATE product_branch_stock
          SET total_weight_grams = total_weight_grams - ?,
-             reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
+             reserved_weight_grams = reserved_weight_grams - ?
          WHERE branch_id = ? AND product_id = ?
-           AND total_weight_grams - reserved_weight_grams >= ?`,
-        [weight, weight, branchId, item.product_id, weight]
+           AND total_weight_grams >= ?
+           AND reserved_weight_grams >= ?`,
+        [weight, weight, branchId, item.product_id, weight, weight]
       );
       if (stockResult.affectedRows !== 1) {
         throw new Error(
-          `Insufficient fulfillment stock for order ${lockedOrder.order_number}.`
+          `Insufficient total stock or reservation for order ${lockedOrder.order_number}.`
         );
       }
     }

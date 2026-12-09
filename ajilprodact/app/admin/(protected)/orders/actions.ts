@@ -10,6 +10,7 @@ import type { OrderStatus } from '@/lib/types';
 import { requirePermission } from '@/lib/auth/rbac';
 import { execute, queryRows, transaction } from '@/lib/db';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { isValidOrderStatusTransition } from '@/lib/commerce-stock.mjs';
 
 export type ActionResult<T = Record<string, unknown>> =
   | ({ ok: true } & T)
@@ -93,15 +94,19 @@ export async function confirmManualPayment(
         return { ok: false as const, error: 'شعبه تامین موجودی مشخص نیست' };
       }
 
-      for (const item of items) {
+      for (const item of items.sort((a, b) => Number(a.product_id) - Number(b.product_id))) {
         const weight = Number(item.weight_gram) * Number(item.quantity);
+        if (!Number.isSafeInteger(weight) || weight <= 0) {
+          throw new ManualPaymentStockError('وزن اقلام سفارش نامعتبر است');
+        }
         const [stockResult] = await conn.execute<ResultSetHeader>(
           `UPDATE product_branch_stock
               SET total_weight_grams = total_weight_grams - ?,
-                  reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
+                  reserved_weight_grams = reserved_weight_grams - ?
             WHERE branch_id = ? AND product_id = ?
-              AND total_weight_grams - reserved_weight_grams >= ?`,
-          [weight, weight, branchId, item.product_id, weight],
+              AND total_weight_grams >= ?
+              AND reserved_weight_grams >= ?`,
+          [weight, weight, branchId, item.product_id, weight, weight],
         );
         if (stockResult.affectedRows !== 1) {
           throw new ManualPaymentStockError(
@@ -143,41 +148,12 @@ export async function confirmManualPayment(
 }
 
 // ==========================================
-// اعتبارسنجی ترتیب وضعیت‌ها
-// ==========================================
-
-const STATUS_ORDER: OrderStatus[] = [
-  'PENDING',
-  'PAID',
-  'PROCESSING',
-  'SHIPPED',
-  'DELIVERED',
-];
-
-function canTransition(
-  from: OrderStatus,
-  to: OrderStatus
-): boolean {
-  // CANCELLED را می‌توان از هر وضعیتی به جز DELIVERED اعمال کرد
-  if (to === 'CANCELLED') {
-    return from !== 'DELIVERED' && from !== 'CANCELLED';
-  }
-
-  // بازگشت از CANCELLED مجاز نیست
-  if (from === 'CANCELLED') return false;
-
-  const fromIdx = STATUS_ORDER.indexOf(from);
-  const toIdx = STATUS_ORDER.indexOf(to);
-
-  if (fromIdx === -1 || toIdx === -1) return false;
-
-  // اجازه یک پله جلو یا یک پله عقب
-  return Math.abs(toIdx - fromIdx) <= 1;
-}
-
-// ==========================================
 // تغییر وضعیت سفارش
 // ==========================================
+
+function canTransition(from: OrderStatus, to: OrderStatus): boolean {
+  return isValidOrderStatusTransition(from, to);
+}
 
 export async function changeOrderStatusAction(
   orderNumber: string,
@@ -236,27 +212,36 @@ export async function changeOrderStatusAction(
 
     if (newStatus === 'CANCELLED') {
       const [items] = await conn.query<Array<RowDataPacket & { product_id: number; weight_gram: number; quantity: number }>>(
-        `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
+        `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=? ORDER BY product_id ASC`,
         [locked.id]
       );
+      if (!locked.branch_id) throw new Error('شعبه تامین موجودی مشخص نیست');
+
       for (const item of items) {
         const weight = Number(item.weight_gram) * Number(item.quantity);
-        const branchId = locked.branch_id;
-        if (!branchId) continue;
+        if (!Number.isSafeInteger(weight) || weight <= 0) {
+          throw new Error('وزن اقلام سفارش نامعتبر است');
+        }
         if (locked.status === 'PENDING') {
-          await conn.execute(
+          const [releaseResult] = await conn.execute<ResultSetHeader>(
             `UPDATE product_branch_stock
-             SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
-             WHERE branch_id=? AND product_id=?`,
-            [weight, branchId, item.product_id]
+             SET reserved_weight_grams = reserved_weight_grams - ?
+             WHERE branch_id=? AND product_id=?
+               AND reserved_weight_grams >= ?`,
+            [weight, locked.branch_id, item.product_id, weight]
           );
-        } else {
+          if (releaseResult.affectedRows !== 1) {
+            throw new Error('رزرو موجودی این سفارش کافی نیست');
+          }
+        } else if (locked.status === 'PAID' || locked.status === 'PROCESSING') {
           await conn.execute(
             `UPDATE product_branch_stock
              SET total_weight_grams = total_weight_grams + ?
              WHERE branch_id=? AND product_id=?`,
-            [weight, branchId, item.product_id]
+            [weight, locked.branch_id, item.product_id]
           );
+        } else {
+          throw new Error('لغو سفارش پس از ارسال مجاز نیست');
         }
       }
     }

@@ -9,6 +9,7 @@ import { getCurrentCustomerId } from '@/lib/auth/customer-session';
 import { calculateShippingOptions } from '@/lib/shipping/calculator';
 import { generateOrderNumber } from '@/lib/utils';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { calculateLockedDiscount } from '@/lib/commerce-stock.mjs';
 import type {
   CustomerRow,
   ProductVariantRow,
@@ -599,7 +600,14 @@ export async function submitOrderAction(
     discountAmount = discountResult.discountAmount;
   }
 
-  const totalAmount = subtotal + shippingCost - discountAmount;
+  const initialTotalAmount = subtotal + shippingCost - discountAmount;
+  let finalDiscountAmount = discountAmount;
+  let finalTotalAmount = initialTotalAmount;
+
+  // Discount amounts are intentionally recalculated inside the final transaction below.
+  // No discount usage or limits are validated outside that lock.
+
+  const totalAmount = subtotal + shippingCost - finalDiscountAmount;
   if (!Number.isSafeInteger(totalAmount) || totalAmount < 1000) {
     return {
       ok: false,
@@ -622,20 +630,21 @@ export async function submitOrderAction(
       let fulfillmentBranchId: number | null = null;
       const candidates = input.deliveryMethod === 'PICKUP'
         ? await conn.query<Array<RowDataPacket & { id: number }>>(
-          `SELECT id FROM branches WHERE id=? AND is_active=1 LIMIT 1 FOR UPDATE`,
+          `SELECT id FROM branches WHERE id=? AND is_active=1 LIMIT 1`,
           [input.branchId]
         ).then((result) => result[0])
         : await conn.query<Array<RowDataPacket & { id: number }>>(
-          `SELECT id FROM branches WHERE is_active=1 ORDER BY id ASC FOR UPDATE`
+          `SELECT id FROM branches WHERE is_active=1 ORDER BY id ASC`
         ).then((result) => result[0]);
 
+      const productIds = [...requiredByProduct.keys()].sort((a, b) => a - b);
       for (const branch of candidates) {
-        const productIds = [...requiredByProduct.keys()];
         const placeholders = productIds.map(() => '?').join(',');
         const [stockRows] = await conn.query<Array<RowDataPacket & { product_id: number; total_weight_grams: number; reserved_weight_grams: number }>>(
           `SELECT product_id, total_weight_grams, reserved_weight_grams
            FROM product_branch_stock
            WHERE branch_id=? AND product_id IN (${placeholders})
+           ORDER BY product_id ASC
            FOR UPDATE`,
           [branch.id, ...productIds]
         );
@@ -646,7 +655,7 @@ export async function submitOrderAction(
         });
         if (hasEnough) {
           fulfillmentBranchId = branch.id;
-          for (const [productId, required] of requiredByProduct) {
+          for (const [productId, required] of [...requiredByProduct.entries()].sort((a, b) => a[0] - b[0])) {
             const [reserveResult] = await conn.execute<ResultSetHeader>(
               `UPDATE product_branch_stock
                SET reserved_weight_grams = reserved_weight_grams + ?
@@ -666,7 +675,7 @@ export async function submitOrderAction(
         throw new CheckoutStockError('موجودی کافی در شعبه‌های فعال برای ثبت سفارش وجود ندارد');
       }
 
-      if (discountCode && discountAmount > 0) {
+      if (discountCode) {
         const [discountRows] = await conn.query<Array<DiscountRow>>(
           `SELECT id, code, type, value, minimum_subtotal, maximum_discount,
                   usage_limit, per_customer_limit, starts_at, ends_at, is_active
@@ -674,9 +683,8 @@ export async function submitOrderAction(
           [discountCode]
         );
         const discount = discountRows[0];
-        if (!discount || discount.is_active !== 1) {
-          throw new CheckoutStockError('کد تخفیف در این لحظه معتبر نیست');
-        }
+        if (!discount) throw new CheckoutStockError('کد تخفیف در این لحظه معتبر نیست');
+
         const [usageRows] = await conn.query<Array<RowDataPacket & { usage_count: number }>>(
           `SELECT COUNT(*) AS usage_count FROM discount_usages WHERE discount_code_id=?`,
           [discount.id]
@@ -685,13 +693,37 @@ export async function submitOrderAction(
           `SELECT COUNT(*) AS usage_count FROM discount_usages WHERE discount_code_id=? AND customer_id=?`,
           [discount.id, customerId]
         );
-        if (discount.usage_limit && Number(usageRows[0]?.usage_count ?? 0) >= discount.usage_limit) {
-          throw new CheckoutStockError('سقف استفاده از کد تخفیف تکمیل شده است');
+
+        try {
+          const lockedDiscount = calculateLockedDiscount(
+            discount,
+            subtotal,
+            Number(usageRows[0]?.usage_count ?? 0),
+            Number(customerUsageRows[0]?.usage_count ?? 0)
+          );
+          finalDiscountAmount = lockedDiscount.amount;
+          discountCode = lockedDiscount.code;
+        } catch (error) {
+          const code = error instanceof Error ? error.message : 'DISCOUNT_INACTIVE';
+          const messages: Record<string, string> = {
+            DISCOUNT_INACTIVE: 'کد تخفیف در این لحظه معتبر نیست',
+            DISCOUNT_NOT_STARTED: 'زمان استفاده از این کد تخفیف هنوز فرا نرسیده است',
+            DISCOUNT_EXPIRED: 'مهلت استفاده از این کد تخفیف تمام شده است',
+            DISCOUNT_MINIMUM_NOT_MET: 'مبلغ سبد برای این کد تخفیف کافی نیست',
+            DISCOUNT_GLOBAL_LIMIT_REACHED: 'سقف استفاده از کد تخفیف تکمیل شده است',
+            DISCOUNT_CUSTOMER_LIMIT_REACHED: 'شما قبلاً از این کد تخفیف استفاده کرده‌اید',
+          };
+          throw new CheckoutStockError(messages[code] ?? 'کد تخفیف در این لحظه معتبر نیست');
         }
-        if (Number(customerUsageRows[0]?.usage_count ?? 0) >= discount.per_customer_limit) {
-          throw new CheckoutStockError('شما قبلاً از این کد تخفیف استفاده کرده‌اید');
-        }
+      } else {
+        finalDiscountAmount = 0;
       }
+
+      finalTotalAmount = subtotal + shippingCost - finalDiscountAmount;
+      if (!Number.isSafeInteger(finalTotalAmount) || finalTotalAmount < 1000) {
+        throw new CheckoutStockError('مبلغ نهایی سفارش نامعتبر است');
+      }
+      const orderNumber = generateOrderNumber();
 
       const [orderResult] = await conn.query(
         `INSERT INTO orders (
@@ -714,9 +746,9 @@ export async function submitOrderAction(
           input.deliveryMethod === 'SHIPPING' ? input.postalCode : null,
           subtotal,
           discountCode,
-          discountAmount,
+          finalDiscountAmount,
           shippingCost,
-          totalAmount,
+          finalTotalAmount,
           input.deliveryMethod,
           shippingProvider,
           fulfillmentBranchId,
@@ -739,7 +771,7 @@ export async function submitOrderAction(
         );
       }
 
-      if (discountCode && discountAmount > 0) {
+      if (discountCode && finalDiscountAmount > 0) {
         const [discountRows] = await conn.query<Array<RowDataPacket & { id: number }>>(
           `SELECT id FROM discount_codes WHERE code=? LIMIT 1`,
           [discountCode]
@@ -750,208 +782,38 @@ export async function submitOrderAction(
             `INSERT INTO discount_usages
              (discount_code_id, customer_id, order_id, discount_amount)
              VALUES (?, ?, ?, ?)`,
-            [discountRow.id, customerId, orderId, discountAmount]
+            [discountRow.id, customerId, orderId, finalDiscountAmount]
           );
         }
       }
     });
   } catch (error) {
     if (error instanceof CheckoutStockError) {
-      return { ok: false, error: error.message, code: 'INSUFFICIENT_STOCK' };
+      return { ok: false, error: error.message, code: 'OUT_OF_STOCK' };
     }
-    const errorCode =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? error.code
-        : undefined;
-    if (errorCode === 'ER_DUP_ENTRY') {
-      const duplicateCheckout = await recoverCheckoutRequest(
-        customerId,
-        input.checkoutRequestKey,
-        requestHash,
-        input.paymentGateway,
-        baseUrl
-      );
-      if (duplicateCheckout) return duplicateCheckout;
-    }
-    console.error('خطا در ثبت سفارش:', {
-      errorName: error instanceof Error ? error.name : 'unknown',
-    });
+    console.error('Order submission error:', error);
     return {
       ok: false,
-      error: 'خطا در ثبت سفارش. لطفاً دوباره تلاش کنید.',
-      code: 'DB_ERROR',
+      error: 'ثبت سفارش با خطا مواجه شد. لطفاً دوباره تلاش کنید',
+      code: 'ORDER_FAILED',
     };
   }
 
-  const callbackUrl = new URL('/api/payment/verify', baseUrl);
-  callbackUrl.searchParams.set('order', orderNumber);
-  let paymentResult: {
-    success: boolean;
-    authority?: string;
-    redirectUrl?: string;
-    isMock?: boolean;
-    errorMessage?: string;
-  };
-  try {
-    paymentResult = await gateway.requestPayment({
-      amount: totalAmount,
-      description: `پرداخت سفارش ${orderNumber}`,
-      callbackUrl: callbackUrl.toString(),
-      email: input.email.trim() || undefined,
-      mobile: input.phone,
-      orderId: orderNumber,
-      orderNumber,
-    });
-  } catch (error) {
-    await transaction(async (conn) => {
-      const [orders] = await conn.query<Array<RowDataPacket & { id: number; branch_id: number | null }>>(
-        `SELECT id, branch_id FROM orders WHERE order_number=? AND status='PENDING' LIMIT 1 FOR UPDATE`,
-        [orderNumber]
-      );
-      const order = orders[0];
-      if (order?.branch_id) {
-        const [items] = await conn.query<Array<RowDataPacket & { product_id: number; weight_gram: number; quantity: number }>>(
-          `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
-          [order.id]
-        );
-        for (const item of items) {
-          await conn.execute(
-            `UPDATE product_branch_stock
-             SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
-             WHERE branch_id=? AND product_id=?`,
-            [Number(item.weight_gram) * Number(item.quantity), order.branch_id, item.product_id]
-          );
-        }
-      }
-      await conn.execute(
-        `UPDATE orders SET status='CANCELLED', checkout_request_key=NULL
-         WHERE order_number=? AND status='PENDING'`,
-        [orderNumber]
-      );
-    }).catch(() => undefined);
-    console.error('درخواست پرداخت ناموفق بود:', {
-      orderNumber,
-      errorName: error instanceof Error ? error.name : 'unknown',
-    });
-    return {
-      ok: false,
-      error: 'درگاه پرداخت در دسترس نیست. لطفاً دوباره تلاش کنید.',
-      code: 'PAYMENT_REQUEST_FAILED',
-    };
-  }
+  const successUrl = new URL('/checkout/success', baseUrl);
+  successUrl.searchParams.set('order', orderNumber);
 
-  const paymentAuthority = paymentResult.authority;
-  const paymentUrl = paymentResult.redirectUrl;
-  if (!paymentResult.success || !paymentAuthority || !paymentUrl) {
-    await transaction(async (conn) => {
-      const [orders] = await conn.query<Array<RowDataPacket & { id: number; branch_id: number | null }>>(
-        `SELECT id, branch_id FROM orders WHERE order_number=? AND status='PENDING' LIMIT 1 FOR UPDATE`,
-        [orderNumber]
-      );
-      const order = orders[0];
-      if (order?.branch_id) {
-        const [items] = await conn.query<Array<RowDataPacket & { product_id: number; weight_gram: number; quantity: number }>>(
-          `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
-          [order.id]
-        );
-        for (const item of items) {
-          await conn.execute(
-            `UPDATE product_branch_stock
-             SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
-             WHERE branch_id=? AND product_id=?`,
-            [Number(item.weight_gram) * Number(item.quantity), order.branch_id, item.product_id]
-          );
-        }
-      }
-      await conn.execute(
-        `UPDATE orders SET status='CANCELLED', checkout_request_key=NULL
-         WHERE order_number=? AND status='PENDING'`,
-        [orderNumber]
-      );
-    }).catch(() => undefined);
-
-    return {
-      ok: false,
-      error: paymentResult.errorMessage ?? 'ایجاد پرداخت ناموفق بود.',
-      code: 'PAYMENT_REQUEST_FAILED',
-    };
-  }
-
-  let paymentStored: boolean;
-  try {
-    paymentStored = await transaction(async (conn) => {
-      const [result] = await conn.execute<ResultSetHeader>(
-        `UPDATE orders
-         SET payment_method = ?,
-             payment_authority = ?,
-             payment_url = ?
-         WHERE order_number = ? AND status = 'PENDING'`,
-        [
-          paymentResult.isMock ? `${gateway.name}-mock` : gateway.name,
-          paymentAuthority,
-          paymentUrl,
-          orderNumber,
-        ]
-      );
-      return result.affectedRows === 1;
-    });
-  } catch (error) {
-    console.error('ذخیره اطلاعات پرداخت ناموفق بود:', {
-      orderNumber,
-      errorName: error instanceof Error ? error.name : 'unknown',
-    });
-    try {
-      await transaction(async (conn) => {
-        const [orders] = await conn.query<Array<RowDataPacket & { id: number; branch_id: number | null }>>(
-          `SELECT id, branch_id FROM orders WHERE order_number=? AND status='PENDING' LIMIT 1 FOR UPDATE`,
-          [orderNumber]
-        );
-        const order = orders[0];
-        if (order?.branch_id) {
-          const [items] = await conn.query<Array<RowDataPacket & { product_id: number; weight_gram: number; quantity: number }>>(
-            `SELECT product_id, weight_gram, quantity FROM order_items WHERE order_id=?`,
-            [order.id]
-          );
-          for (const item of items) {
-            await conn.execute(
-              `UPDATE product_branch_stock
-               SET reserved_weight_grams = GREATEST(reserved_weight_grams - ?, 0)
-               WHERE branch_id=? AND product_id=?`,
-              [Number(item.weight_gram) * Number(item.quantity), order.branch_id, item.product_id]
-            );
-          }
-        }
-        await conn.execute(
-          `UPDATE orders SET status='CANCELLED', checkout_request_key=NULL
-           WHERE order_number=? AND status='PENDING'`,
-          [orderNumber]
-        );
-      });
-    } catch (cancelError) {
-      console.error('لغو سفارش پس از خطای ذخیره پرداخت ناموفق بود:', {
-        orderNumber,
-        errorName: cancelError instanceof Error ? cancelError.name : 'unknown',
-      });
-    }
-    return {
-      ok: false,
-      error: 'در ثبت اطلاعات پرداخت خطایی رخ داد. برای پیگیری با پشتیبانی تماس بگیرید.',
-      code: 'PAYMENT_STORAGE_FAILED',
-    };
-  }
-
-  if (!paymentStored) {
-    return {
-      ok: false,
-      error: 'وضعیت سفارش تغییر کرده است و امکان ادامه پرداخت وجود ندارد.',
-      code: 'ORDER_STATE_CHANGED',
-    };
-  }
+  const paymentRequest = await gateway.requestPayment({
+    amount: finalTotalAmount,
+    orderId: String(orderNumber),
+    orderNumber,
+    description: `سفارش ${orderNumber}`,
+    callbackUrl: successUrl.toString(),
+  });
 
   return {
     ok: true,
     orderNumber,
-    paymentUrl,
-    isMock: paymentResult.isMock ?? false,
+    paymentUrl: paymentRequest.redirectUrl ?? successUrl.toString(),
+    isMock: paymentRequest.isMock === true || gateway.name === 'zarinpal-mock',
   };
 }
