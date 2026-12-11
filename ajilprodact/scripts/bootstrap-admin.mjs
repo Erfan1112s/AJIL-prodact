@@ -21,6 +21,40 @@ function requireDatabaseConfiguration() {
   }
 }
 
+function createBootstrapSql(passwordHash) {
+  return `START TRANSACTION;
+SET @super_admin_role_id := (
+  SELECT id FROM roles WHERE name = 'SUPER_ADMIN' LIMIT 1
+);
+SET @admin_id := 0;
+
+INSERT INTO admin_users (username, password_hash, full_name, role, is_active)
+SELECT 'admin', '${passwordHash}', 'مدیر سیستم', 'SUPER_ADMIN', 1
+WHERE @super_admin_role_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM admin_users WHERE username = 'admin')
+  AND NOT EXISTS (SELECT 1 FROM users WHERE username = 'admin');
+
+SET @admin_inserted := ROW_COUNT();
+SET @admin_id := IF(@admin_inserted = 1, LAST_INSERT_ID(), 0);
+
+INSERT INTO users (
+  phone, username, email, password_hash, full_name, national_code,
+  user_type, role_id, staff_id, is_active
+)
+SELECT NULL, 'admin', NULL, '${passwordHash}', 'مدیر سیستم', NULL,
+       'STAFF', @super_admin_role_id, @admin_id, 1
+WHERE @admin_id > 0;
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT @super_admin_role_id, id
+FROM permissions
+WHERE @admin_id > 0;
+
+COMMIT;
+SELECT IF(@admin_id > 0, 'created', 'not_created_check_existing_admin_and_roles')
+  AS bootstrap_result;`;
+}
+
 async function readHiddenPassword(prompt) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw new Error('اجرای این ابزار به ترمینال تعاملی نیاز دارد.');
@@ -70,11 +104,13 @@ async function hashPassword(password) {
 }
 
 async function main() {
+  const sqlOnly = process.argv.includes('--sql');
+
   if (!/^[a-zA-Z0-9_]{3,50}$/.test(username)) {
     throw new Error('نام کاربری باید ۳ تا ۵۰ نویسه و فقط شامل حروف، عدد یا _ باشد.');
   }
 
-  requireDatabaseConfiguration();
+  if (!sqlOnly) requireDatabaseConfiguration();
 
   const password = await readHiddenPassword('رمز قوی (حداقل ۱۶ نویسه): ');
   const confirmation = await readHiddenPassword('تکرار رمز عبور: ');
@@ -86,6 +122,11 @@ async function main() {
   }
 
   const passwordHash = await hashPassword(password);
+  if (sqlOnly) {
+    console.log(createBootstrapSql(passwordHash));
+    return;
+  }
+
   const pool = mysql.createPool({
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? 3306),

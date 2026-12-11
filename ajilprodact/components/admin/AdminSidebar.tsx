@@ -100,14 +100,38 @@ export default function AdminSidebar() {
   }, [pathname]);
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+
     if (mobileOpen) {
       document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
     }
+
     return () => {
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow;
     };
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMobileOpen(false);
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const desktopBreakpoint = window.matchMedia('(min-width: 64rem)');
+    function closeAtDesktop(event: MediaQueryListEvent) {
+      if (event.matches) setMobileOpen(false);
+    }
+
+    desktopBreakpoint.addEventListener('change', closeAtDesktop);
+    return () => desktopBreakpoint.removeEventListener('change', closeAtDesktop);
   }, [mobileOpen]);
 
   function isActive(href: string): boolean {
@@ -209,6 +233,8 @@ export default function AdminSidebar() {
         onClick={() => setMobileOpen(true)}
         className="lg:hidden fixed top-4 right-4 z-30 w-11 h-11 rounded-xl bg-coffee-900 text-cream-100 flex items-center justify-center shadow-xl shadow-coffee-900/20 hover:bg-coffee-800 transition-colors"
         aria-label="باز کردن منو"
+        aria-expanded={mobileOpen}
+        aria-controls="admin-mobile-sidebar"
       >
         <MenuIcon className="w-5 h-5" />
       </button>
@@ -225,7 +251,7 @@ export default function AdminSidebar() {
             aria-hidden="true"
           />
 
-          <aside className="fixed top-0 right-0 bottom-0 z-50 w-72 max-w-[85vw] bg-gradient-to-b from-coffee-900 to-coffee-800 flex flex-col shadow-2xl lg:hidden animate-slide-down">
+          <aside id="admin-mobile-sidebar" className="fixed inset-y-0 right-0 z-50 flex w-72 max-w-[85vw] flex-col bg-gradient-to-b from-coffee-900 to-coffee-800 shadow-2xl lg:hidden animate-[slide-in-right_300ms_ease-out]">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}

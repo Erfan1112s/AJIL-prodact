@@ -148,9 +148,22 @@ body {
 }
 
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   background-color: #FDFBF7;
+}
+
+img,
+video,
+iframe,
+canvas {
+  max-width: 100%;
+}
+
+input,
+select,
+textarea {
+  max-width: 100%;
 }
 
 * {
@@ -247,9 +260,21 @@ body {
   border: none;
 }
 
-/* حذف اسکرول‌بار افقی در موبایل */
+/* خوانایی ورودی‌های فرم روی موبایل */
 @media (max-width: 640px) {
-  body {
-    overflow-x: hidden;
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@keyframes slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+
+  to {
+    transform: translateX(0);
   }
 }

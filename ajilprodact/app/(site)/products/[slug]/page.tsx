@@ -173,68 +173,70 @@ export default async function ProductPage({ params }: Props) {
               </span>
             </div>
 
-            <table className="w-full text-sm">
-              <tbody>
-                <BatchRow
-                  label="کد بچ"
-                  value={product.latest_batch.batch_code}
-                  ltr
-                />
-                <BatchRow
-                  label="تأمین‌کننده"
-                  value={product.latest_batch.supplier_name ?? 'ثبت نشده'}
-                />
-                <BatchRow
-                  label="تاریخ برداشت"
-                  value={formatDate(product.latest_batch.harvest_date)}
-                />
-                <BatchRow
-                  label="تاریخ برشته‌کاری"
-                  value={formatDate(product.latest_batch.roast_date)}
-                />
-                <BatchRow
-                  label="تاریخ بسته‌بندی"
-                  value={formatDate(product.latest_batch.pack_date)}
-                />
-                <BatchRow
-                  label="تاریخ انقضا"
-                  value={formatDate(product.latest_batch.expiry_date)}
-                  highlight
-                />
-
-                <tr className="border-b border-coffee-100">
-                  <td className="px-5 py-3.5 text-coffee-500 text-sm w-1/3">
-                    امتیاز تازگی
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 bg-cream-200 rounded-full h-2 max-w-[200px] overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-l from-gold-400 to-gold-600 rounded-full"
-                          style={{
-                            width: `${product.latest_batch.freshness_score}%`,
-                          }}
-                        />
-                      </div>
-                      <span className="fa-num text-sm font-bold text-gold-700">
-                        {product.latest_batch.freshness_score.toLocaleString(
-                          'fa-IR'
-                        )}{' '}
-                        از ۱۰۰
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-
-                {product.latest_batch.qc_note && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <tbody>
                   <BatchRow
-                    label="یادداشت کنترل کیفیت"
-                    value={product.latest_batch.qc_note}
-                    isLast
+                    label="کد بچ"
+                    value={product.latest_batch.batch_code}
+                    ltr
                   />
-                )}
-              </tbody>
-            </table>
+                  <BatchRow
+                    label="تأمین‌کننده"
+                    value={product.latest_batch.supplier_name ?? 'ثبت نشده'}
+                  />
+                  <BatchRow
+                    label="تاریخ برداشت"
+                    value={formatDate(product.latest_batch.harvest_date)}
+                  />
+                  <BatchRow
+                    label="تاریخ برشته‌کاری"
+                    value={formatDate(product.latest_batch.roast_date)}
+                  />
+                  <BatchRow
+                    label="تاریخ بسته‌بندی"
+                    value={formatDate(product.latest_batch.pack_date)}
+                  />
+                  <BatchRow
+                    label="تاریخ انقضا"
+                    value={formatDate(product.latest_batch.expiry_date)}
+                    highlight
+                  />
+
+                  <tr className="border-b border-coffee-100">
+                    <td className="px-5 py-3.5 text-coffee-500 text-sm w-1/3">
+                      امتیاز تازگی
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex-1 bg-cream-200 rounded-full h-2 max-w-[200px] overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-l from-gold-400 to-gold-600 rounded-full"
+                            style={{
+                              width: `${product.latest_batch.freshness_score}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="fa-num text-sm font-bold text-gold-700">
+                          {product.latest_batch.freshness_score.toLocaleString(
+                            'fa-IR'
+                          )}{' '}
+                          از ۱۰۰
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+
+                  {product.latest_batch.qc_note && (
+                    <BatchRow
+                      label="یادداشت کنترل کیفیت"
+                      value={product.latest_batch.qc_note}
+                      isLast
+                    />
+                  )}
+                </tbody>
+              </table>
+            </div>
           </section>
         </Container>
       )}

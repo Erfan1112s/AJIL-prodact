@@ -19,6 +19,7 @@
 
 # production
 /build
+/persistent-uploads/
 
 # misc
 .DS_Store
